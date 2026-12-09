@@ -82,6 +82,19 @@ class GeminiClient:
 
         raw_key = api_key if api_key is not None else os.getenv("GEMINI_API_KEY", "")
         self.api_key = raw_key.strip()
+        extra_keys: List[str] = []
+        if api_key is None:
+            for item in os.getenv("GEMINI_API_KEYS", "").split(","):
+                k = item.strip()
+                if k and k.lower() not in PLACEHOLDER_KEYS:
+                    extra_keys.append(k)
+        self.api_keys: List[str] = []
+        for k in ([self.api_key] if self.api_key and self.api_key.lower() not in PLACEHOLDER_KEYS else []) + extra_keys:
+            if k not in self.api_keys:
+                self.api_keys.append(k)
+        if not self.api_key and self.api_keys:
+            self.api_key = self.api_keys[0]
+        self._key_idx = 0
         self.rate_limiter = rate_limiter or RateLimiter()
 
         primary_model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
@@ -147,48 +160,69 @@ class GeminiClient:
         )
 
         last_error = None
-        for model_name in self.model_cascade:
-            try:
-                def _call():
-                    return self._client.models.generate_content(
-                        model=model_name,
-                        contents=contents,
-                        config=config,
-                    )
+        start_idx = self._key_idx if self.api_keys else 0
+        num_keys = max(1, len(self.api_keys))
 
-                response = self.rate_limiter.execute_with_retry(_call)
-
-                if hasattr(response, "parsed") and response.parsed is not None:
-                    # If parsed is an instance of response_schema
-                    if isinstance(response.parsed, response_schema):
-                        return response.parsed
-                    if isinstance(response.parsed, dict):
-                        return response_schema.model_validate(response.parsed)
-                    return response.parsed
-
-                if hasattr(response, "text") and response.text:
-                    return response_schema.model_validate_json(response.text)
-
-                raise ValueError("Gemini returned empty response text and null parsed object.")
-
-            except Exception as exc:
-                last_error = exc
-                is_transient_or_missing = False
-                code = getattr(exc, "code", None)
-                if code in (404, 503):
-                    is_transient_or_missing = True
-                else:
-                    exc_str = str(exc).lower()
-                    if "404" in exc_str or "not found" in exc_str or "503" in exc_str or "unavailable" in exc_str or "high demand" in exc_str:
-                        is_transient_or_missing = True
-
-                if is_transient_or_missing:
-                    logger.warning(
-                        f"Model '{model_name}' encountered {exc}. Trying next model in cascade..."
-                    )
+        for offset in range(num_keys):
+            active_idx = (start_idx + offset) % num_keys
+            if self.api_keys and offset > 0:
+                next_key = self.api_keys[active_idx]
+                try:
+                    self._client = genai.Client(api_key=next_key)
+                    self.api_key = next_key
+                    self._key_idx = active_idx
+                    logger.warning("Rotated Gemini API key to backup index %d due to quota limit.", active_idx)
+                except Exception as rot_exc:
+                    last_error = rot_exc
                     continue
 
-                # Non-transient client error or unknown fatal error
-                raise exc
+            rotate_key = False
+            for model_name in self.model_cascade:
+                try:
+                    def _call():
+                        return self._client.models.generate_content(
+                            model=model_name,
+                            contents=contents,
+                            config=config,
+                        )
+
+                    response = self.rate_limiter.execute_with_retry(_call)
+
+                    if hasattr(response, "parsed") and response.parsed is not None:
+                        if isinstance(response.parsed, response_schema):
+                            return response.parsed
+                        if isinstance(response.parsed, dict):
+                            return response_schema.model_validate(response.parsed)
+                        return response.parsed
+
+                    if hasattr(response, "text") and response.text:
+                        return response_schema.model_validate_json(response.text)
+
+                    raise ValueError("Gemini returned empty response text and null parsed object.")
+
+                except Exception as exc:
+                    last_error = exc
+                    code = getattr(exc, "code", None)
+                    exc_str = str(exc).lower()
+                    is_quota_err = code == 429 or "429" in exc_str or "resource_exhausted" in exc_str or "quota" in exc_str
+                    is_transient_or_missing = code in (404, 503) or any(
+                        tok in exc_str for tok in ("404", "not found", "503", "unavailable", "high demand")
+                    )
+
+                    if is_quota_err and len(self.api_keys) > 1 and offset + 1 < num_keys:
+                        rotate_key = True
+                        break
+
+                    if is_transient_or_missing:
+                        logger.warning(
+                            f"Model '{model_name}' encountered {exc}. Trying next model in cascade..."
+                        )
+                        continue
+
+                    raise exc
+
+            if rotate_key:
+                continue
+            break
 
         raise RuntimeError(f"All Gemini models in cascade failed. Last error: {last_error}")

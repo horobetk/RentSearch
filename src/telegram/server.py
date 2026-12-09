@@ -226,47 +226,7 @@ class MiniAppHandler(http.server.SimpleHTTPRequestHandler):
                 from src.config.user_preferences import PreferencesManager
                 chat_id = str(data.get("chat_id") or os.getenv("TELEGRAM_CHAT_ID") or "741845719").strip()
                 mgr = PreferencesManager()
-                prefs = mgr.get_user_preferences(chat_id)
-
-                if "city" in data and data["city"] is not None:
-                    prefs.city = str(data["city"]).lower()
-                if "deal_type" in data and data["deal_type"] is not None:
-                    prefs.deal_type = str(data["deal_type"]).lower()
-                if "property_type" in data and data["property_type"] is not None:
-                    prefs.property_type = str(data["property_type"]).lower()
-                if "min_price" in data:
-                    prefs.min_price = float(data["min_price"]) if data["min_price"] is not None else None
-                if "max_price" in data:
-                    prefs.max_price = float(data["max_price"]) if data["max_price"] is not None else None
-                if "currency" in data and data["currency"] is not None:
-                    prefs.currency = str(data["currency"])
-                if "max_commute_min" in data and data["max_commute_min"] is not None:
-                    prefs.max_commute_min = float(data["max_commute_min"])
-                if "max_supermarket_walk_min" in data and data["max_supermarket_walk_min"] is not None:
-                    prefs.max_supermarket_walk_min = float(data["max_supermarket_walk_min"])
-                if "pets_required" in data and data["pets_required"] is not None:
-                    prefs.pets_required = bool(data["pets_required"])
-                if "schedule_interval_hours" in data and data["schedule_interval_hours"] is not None:
-                    prefs.schedule_interval_hours = int(data["schedule_interval_hours"])
-                if "tenant_name" in data and data["tenant_name"] is not None:
-                    prefs.tenant_name = str(data["tenant_name"])[:80]
-                if "people_count" in data and data["people_count"] is not None:
-                    prefs.people_count = max(1, min(20, int(data["people_count"])))
-                if "move_in_date" in data and data["move_in_date"] is not None:
-                    prefs.move_in_date = str(data["move_in_date"])[:100]
-                if "boundary_polygon" in data:
-                    poly = data["boundary_polygon"]
-                    if isinstance(poly, list) and len(poly) >= 3:
-                        prefs.boundary_polygon = [
-                            [float(pt[0]), float(pt[1])]
-                            for pt in poly[:200]
-                            if isinstance(pt, (list, tuple)) and len(pt) >= 2
-                        ]
-                    else:
-                        prefs.boundary_polygon = None
-
-                prefs.is_onboarded = True
-                mgr.save_user_preferences(prefs)
+                prefs = mgr.update_from_webapp_payload(chat_id, data)
                 self._send_json(200, {"status": "ok", "preferences": prefs.model_dump()})
             except Exception as e:
                 self._send_json(400, {"status": "error", "error": str(e)})

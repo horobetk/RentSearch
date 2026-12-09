@@ -633,6 +633,7 @@
   <div id="panel-feed" class="view-panel active">
     <div class="chips-row">
       <button class="chip active" onclick="setFeedFilter('all', this)">🌍 Все</button>
+      <button class="chip" onclick="setFeedFilter('my_filter', this)">🎯 Мой фильтр</button>
       <button class="chip" onclick="setFeedFilter('warsaw', this)">🇵🇱 Варшава</button>
       <button class="chip" onclick="setFeedFilter('venezia', this)">🇮🇹 Венеция</button>
       <button class="chip" onclick="setFeedFilter('rent', this)">🔑 Аренда</button>
@@ -953,6 +954,7 @@
   let polygonPoints = [];
   let markers = [];
   let polygonLayer = null;
+  let listingPins = [];
 
   function getItemId(it) {
     return String((it && (it.composite_id || it.id)) || "");
@@ -1034,6 +1036,7 @@
       setTimeout(() => {
         if (!map) return;
         map.invalidateSize(false);
+        renderMapListings();
         if (polygonPoints.length >= 3 && polygonLayer) {
           try { map.fitBounds(polygonLayer.getBounds(), { padding: [20, 20], maxZoom: 14 }); } catch (_) {}
         } else if (map.getZoom() < 3) {
@@ -1056,12 +1059,67 @@
     applyFeedFilter();
   }
 
+  function isPointInPolygon(lat, lon, poly) {
+    if (!Array.isArray(poly) || poly.length < 3) return true;
+    const x = Number(lat);
+    const y = Number(lon);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = Number(poly[i][0]), yi = Number(poly[i][1]);
+      const xj = Number(poly[j][0]), yj = Number(poly[j][1]);
+      const intersect = ((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-12) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function matchesMyFilter(item) {
+    const f = collectFormPayload();
+    const city = String(item.city || "").toLowerCase();
+    const deal = String(item.deal_type || "rent").toLowerCase();
+    const prop = String(item.property_type || "apartment").toLowerCase();
+
+    if (f.city && f.city !== "all") {
+      const wantCity = f.city.toLowerCase();
+      const isWarsaw = wantCity.includes("warsaw") || wantCity.includes("warszawa");
+      const isVenezia = wantCity.includes("venez") || wantCity.includes("mestre");
+      if (isWarsaw && !(city.includes("warsaw") || city.includes("warszawa"))) return false;
+      if (isVenezia && !(city.includes("venez") || city.includes("mestre"))) return false;
+      if (!isWarsaw && !isVenezia && !city.includes(wantCity)) return false;
+    }
+    if (f.deal_type && f.deal_type !== "all" && deal !== f.deal_type) return false;
+    if (f.property_type && f.property_type !== "all" && prop !== f.property_type) return false;
+
+    const price = Number(item.effective_price || item.price_pln || item.price_eur || item.true_monthly_cost || 0);
+    if (f.min_price != null && price > 0 && price < f.min_price) return false;
+    if (f.max_price != null && price > 0 && price > f.max_price) return false;
+
+    if (f.max_commute_min && f.max_commute_min < 900 && item.center_duration_min != null && Number(item.center_duration_min) > f.max_commute_min) {
+      return false;
+    }
+    if (f.max_supermarket_walk_min && f.max_supermarket_walk_min < 900 && item.supermarket_walk_min != null && Number(item.supermarket_walk_min) > f.max_supermarket_walk_min) {
+      return false;
+    }
+    if (f.pets_required && String(item.pet_policy || "").toLowerCase() === "forbidden") {
+      return false;
+    }
+    if (Array.isArray(f.boundary_polygon) && f.boundary_polygon.length >= 3) {
+      const lat = Number(item.latitude || 0);
+      const lon = Number(item.longitude || 0);
+      if (Math.abs(lat) < 0.001 && Math.abs(lon) < 0.001) return false;
+      if (!isPointInPolygon(lat, lon, f.boundary_polygon)) return false;
+    }
+    return true;
+  }
+
   function applyFeedFilter(keepIndex) {
     filteredListings = allListings.filter((item) => {
       const id = getItemId(item);
       if (isPendingDecision(id)) return false;
       const city = String(item.city || "").toLowerCase();
       const deal = String(item.deal_type || "rent").toLowerCase();
+      if (activeFeedFilter === "my_filter") return matchesMyFilter(item);
       if (activeFeedFilter === "warsaw") return city.includes("warsaw") || city.includes("warszawa");
       if (activeFeedFilter === "venezia") return city.includes("venez") || city.includes("mestre");
       if (activeFeedFilter === "rent") return deal === "rent";
@@ -1565,6 +1623,42 @@
     else info.textContent = `Полигон: ${polygonPoints.length} вершин (точки можно перетаскивать)`;
   }
 
+  function renderMapListings() {
+    if (!map || typeof L === "undefined") return;
+    listingPins.forEach((p) => { try { map.removeLayer(p); } catch (_) {} });
+    listingPins = [];
+    const seenIds = new Set();
+    const pool = [];
+    allListings.concat(wishlistItems).forEach((it) => {
+      const id = getItemId(it);
+      if (!id || seenIds.has(id)) return;
+      seenIds.add(id);
+      pool.push(it);
+    });
+    const hasPoly = polygonPoints.length >= 3;
+    pool.forEach((it) => {
+      const lat = Number(it.latitude || 0);
+      const lon = Number(it.longitude || 0);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || (Math.abs(lat) < 0.001 && Math.abs(lon) < 0.001)) return;
+      const inside = hasPoly ? isPointInPolygon(lat, lon, polygonPoints) : true;
+      const color = inside ? "#10b981" : "#ef4444";
+      const curr = it.currency || "PLN";
+      const price = Number(it.effective_price || it.true_monthly_cost || 0).toLocaleString();
+      const statusTxt = hasPoly ? (inside ? "✅ Внутри зоны поиска" : "⛔ За пределами зоны") : "📍 Загружено в ленту";
+      const pin = L.circleMarker([lat, lon], {
+        radius: 6,
+        color: "#ffffff",
+        weight: 1.5,
+        fillColor: color,
+        fillOpacity: 0.9,
+      }).addTo(map);
+      pin.bindPopup(
+        `<b>${API.escapeHtml(it.title || "Объявление")}</b><br>${price} ${API.escapeHtml(curr)} • ${API.escapeHtml(it.city || "")}<br>${statusTxt}`
+      );
+      listingPins.push(pin);
+    });
+  }
+
   function redrawPolygon() {
     if (!map || typeof L === "undefined") return;
     if (polygonLayer) { map.removeLayer(polygonLayer); polygonLayer = null; }
@@ -1572,6 +1666,7 @@
       polygonLayer = L.polygon(polygonPoints, { color: "#3b82f6", fillColor: "#3b82f6", fillOpacity: 0.25, weight: 2 }).addTo(map);
     }
     updatePolygonInfo();
+    renderMapListings();
   }
 
   function addVertex(lat, lng) {
@@ -1597,6 +1692,7 @@
     if (polygonLayer && map) { map.removeLayer(polygonLayer); polygonLayer = null; }
     polygonPoints = [];
     updatePolygonInfo();
+    renderMapListings();
   }
 
   function recenterMap() {
@@ -1736,6 +1832,8 @@
     payload.active_preset_id = activePresetId;
     setLocalPrefs(payload);
     renderSavedFilters();
+    renderMapListings();
+    if (activeFeedFilter === "my_filter") applyFeedFilter();
     showToast(toastMessage || "✅ Настройки сохранены!");
     try {
       await API.savePreferences(payload);
@@ -1925,6 +2023,7 @@
 
     applyFeedFilter();
     loadWishlist();
+    renderMapListings();
 
     const hash = window.location.hash.replace(/^#/, "");
     if (hash === "wishlist") switchTab("wishlist");

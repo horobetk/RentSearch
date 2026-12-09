@@ -1020,7 +1020,9 @@ function upsertListingMetadata(ss, item) {
     scam_warnings: Array.isArray(item.scam_warnings) ? item.scam_warnings : [],
     price_per_sqm: item.price_per_sqm !== undefined ? item.price_per_sqm : null,
     previous_price: item.previous_price !== undefined ? item.previous_price : null,
-    price_drop_percent: item.price_drop_percent !== undefined ? item.price_drop_percent : null
+    price_drop_percent: item.price_drop_percent !== undefined ? item.price_drop_percent : null,
+    latitude: Number(item.latitude || 0),
+    longitude: Number(item.longitude || 0)
   };
   const now = new Date().toISOString();
   const raw = JSON.stringify(meta);
@@ -1141,6 +1143,8 @@ function collectListingsFromSheets(params, includeArchived) {
         price_per_sqm: meta.price_per_sqm || (area > 0 && effPrice > 0 ? Math.round(effPrice / area) : null),
         previous_price: meta.previous_price || null,
         price_drop_percent: meta.price_drop_percent || null,
+        latitude: Number(meta.latitude || 0),
+        longitude: Number(meta.longitude || 0),
         state: st
       });
     }

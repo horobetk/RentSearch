@@ -55,6 +55,9 @@ class UserPreferences(BaseModel):
     last_scan_at: Optional[str] = None
     daily_ai_calls: int = 0
     daily_ai_reset_date: Optional[str] = None
+    saved_filters: List[Dict[str, Any]] = Field(default_factory=list)
+    active_preset_id: Optional[str] = None
+    updated_at: Optional[str] = None
 
     @field_validator("deal_type", "property_type")
     @classmethod
@@ -104,15 +107,15 @@ class UserPreferences(BaseModel):
             return "Раз в сутки (Утром в 9:00)"
         return f"Каждые {self.schedule_interval_hours} ч."
 
-    def matches_pre_filter(self, listing: Union[RentalListing, Dict[str, Any]]) -> bool:
+    def matches_pre_filter(self, listing: Union[RentalListing, Dict[str, Any]], strict: bool = False) -> bool:
         """
         Stage 1 Pre-Filter:
-        Filters out listings BEFORE calling Gemini AI to preserve free tier tokens.
+        Filters out listings BEFORE calling Geo/Gemini AI to preserve free tier tokens.
         Checks:
         1. Deal type ('rent', 'buy', 'all')
         2. Property type ('apartment', 'house', 'all')
         3. Boundary polygon containment (via is_point_in_polygon)
-        4. Base price exceeding budget (with 15% negotiation margin) or below min_price
+        4. Base price vs min_price / max_price (strict=True enforces exact max_price ceiling; strict=False allows 15% margin)
         5. City mismatch
         """
         if isinstance(listing, dict):
@@ -166,10 +169,11 @@ class UserPreferences(BaseModel):
 
         # 4. Price check
         if price is not None:
-            if self.max_price is not None and price > self.max_price * 1.15:
-                # Give a 15% margin for negotiation, but reject anything significantly above budget
-                return False
-            if self.min_price is not None and price < self.min_price:
+            if self.max_price is not None:
+                budget_ceiling = float(self.max_price) if strict else float(self.max_price) * 1.15
+                if float(price) > budget_ceiling:
+                    return False
+            if self.min_price is not None and float(price) < float(self.min_price):
                 return False
 
         # 5. City check (if specified)
@@ -178,6 +182,27 @@ class UserPreferences(BaseModel):
             listing_city_raw = str(city_val or "").lower().strip()
             listing_city_norm = CITY_SYNONYMS.get(listing_city_raw, listing_city_raw)
             if user_city_norm != listing_city_norm and user_city_norm not in listing_city_norm and listing_city_norm not in user_city_norm:
+                return False
+
+        return True
+
+    def matches_post_geo_filter(self, geo_ctx: Any) -> bool:
+        """
+        Stage 2 Post-Geo Filter (runs BEFORE AI analysis):
+        Drops listings whose commute duration or supermarket walk exceeds user's limits.
+        If geo_ctx is None (external Geo APIs unavailable), allows the listing through.
+        """
+        if geo_ctx is None:
+            return True
+
+        commute_val = getattr(geo_ctx, "city_center_duration_min", None)
+        if self.max_commute_min is not None and float(self.max_commute_min) < 900:
+            if commute_val is not None and float(commute_val) > float(self.max_commute_min):
+                return False
+
+        walk_val = getattr(geo_ctx, "nearest_supermarket_walk_min", None)
+        if self.max_supermarket_walk_min is not None and float(self.max_supermarket_walk_min) < 900:
+            if walk_val is not None and float(walk_val) > float(self.max_supermarket_walk_min):
                 return False
 
         return True
@@ -268,3 +293,56 @@ class PreferencesManager:
                     except OSError:
                         pass
                 raise
+
+    def update_from_webapp_payload(self, chat_id: str, data: Dict[str, Any]) -> UserPreferences:
+        """Updates and persists UserPreferences from Mini App / Google Sheets payload."""
+        with self._lock:
+            prefs = self.get_user_preferences(chat_id)
+            if "city" in data and data["city"] is not None:
+                prefs.city = str(data["city"]).lower().strip()
+            if "country" in data and data["country"] is not None:
+                prefs.country = str(data["country"]).lower().strip()
+            if "deal_type" in data and data["deal_type"] is not None:
+                prefs.deal_type = str(data["deal_type"]).lower().strip()
+            if "property_type" in data and data["property_type"] is not None:
+                prefs.property_type = str(data["property_type"]).lower().strip()
+            if "min_price" in data:
+                prefs.min_price = float(data["min_price"]) if data["min_price"] is not None else None
+            if "max_price" in data:
+                prefs.max_price = float(data["max_price"]) if data["max_price"] is not None else None
+            if "currency" in data and data["currency"] is not None:
+                prefs.currency = str(data["currency"]).strip()
+            if "max_commute_min" in data and data["max_commute_min"] is not None:
+                prefs.max_commute_min = float(data["max_commute_min"])
+            if "max_supermarket_walk_min" in data and data["max_supermarket_walk_min"] is not None:
+                prefs.max_supermarket_walk_min = float(data["max_supermarket_walk_min"])
+            if "pets_required" in data and data["pets_required"] is not None:
+                prefs.pets_required = bool(data["pets_required"])
+            if "schedule_interval_hours" in data and data["schedule_interval_hours"] is not None:
+                prefs.schedule_interval_hours = int(data["schedule_interval_hours"])
+            if "tenant_name" in data and data["tenant_name"] is not None:
+                prefs.tenant_name = str(data["tenant_name"])[:80]
+            if "people_count" in data and data["people_count"] is not None:
+                prefs.people_count = max(1, min(20, int(data["people_count"])))
+            if "move_in_date" in data and data["move_in_date"] is not None:
+                prefs.move_in_date = str(data["move_in_date"])[:100]
+            if "saved_filters" in data and isinstance(data["saved_filters"], list):
+                prefs.saved_filters = [x for x in data["saved_filters"][:10] if isinstance(x, dict)]
+            if "active_preset_id" in data:
+                prefs.active_preset_id = str(data["active_preset_id"]) if data["active_preset_id"] else None
+            if "updated_at" in data and data["updated_at"] is not None:
+                prefs.updated_at = str(data["updated_at"])
+            if "boundary_polygon" in data:
+                poly = data["boundary_polygon"]
+                if isinstance(poly, list) and len(poly) >= 3:
+                    prefs.boundary_polygon = [
+                        [float(pt[0]), float(pt[1])]
+                        for pt in poly[:200]
+                        if isinstance(pt, (list, tuple)) and len(pt) >= 2
+                    ]
+                else:
+                    prefs.boundary_polygon = None
+
+            prefs.is_onboarded = True
+            self.save_user_preferences(prefs)
+            return prefs

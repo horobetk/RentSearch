@@ -809,6 +809,52 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         else:
             logger.info("0 new listings to process. Downstream enrichment skipped.")
 
+    # 3.5 Cloud Preferences Sync & Strict Pre-Filter (BEFORE Geo & AI to save free quota)
+    active_prefs: Optional[UserPreferences] = None
+    webhook_url = args.sheets_url or os.getenv("GOOGLE_SHEETS_WEBHOOK_URL") or settings.sheets.webhook_url
+    if not getattr(args, "sample", False) and settings.telegram.chat_id:
+        prefs_mgr = PreferencesManager()
+        if webhook_url:
+            cloud_prefs = SheetsClient(webhook_url=webhook_url).pull_preferences(settings.telegram.chat_id)
+            if cloud_prefs:
+                active_prefs = prefs_mgr.update_from_webapp_payload(settings.telegram.chat_id, cloud_prefs)
+                logger.info(
+                    "Synced cloud preferences for chat %s (city=%s, deal=%s, max_price=%s, polygon=%s vertices).",
+                    settings.telegram.chat_id,
+                    active_prefs.city,
+                    active_prefs.deal_type,
+                    active_prefs.max_price,
+                    len(active_prefs.boundary_polygon) if active_prefs.boundary_polygon else 0,
+                )
+        if active_prefs is None:
+            local_prefs = prefs_mgr.get_user_preferences(settings.telegram.chat_id)
+            if local_prefs.is_onboarded:
+                active_prefs = local_prefs
+
+    if active_prefs and new_count > 0:
+        kept_pre: List[RentalListing] = []
+        cli_city = getattr(args, "city", "all")
+        for listing in new_listings:
+            check_dict = listing.model_dump()
+            if cli_city and cli_city.lower() != "all":
+                orig_city = active_prefs.city
+                active_prefs.city = "all"
+                ok = active_prefs.matches_pre_filter(check_dict, strict=True)
+                active_prefs.city = orig_city
+            else:
+                ok = active_prefs.matches_pre_filter(check_dict, strict=True)
+            if ok:
+                kept_pre.append(listing)
+        dropped_pre = new_count - len(kept_pre)
+        if dropped_pre > 0:
+            logger.info(
+                "Strict pre-filter dropped %d/%d listings before Geo/AI (preserving tokens).",
+                dropped_pre,
+                new_count,
+            )
+        new_listings = kept_pre
+        new_count = len(new_listings)
+
     # 4. Geospatial Enrichment Stage
     geo_enriched_count = 0
     geo_results = []
@@ -835,6 +881,26 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     else:
         logger.info("Zero new listings to enrich. Skipping geospatial and AI analysis.")
 
+    # 4.5 Post-Geo Filter (commute / supermarket walk limits BEFORE AI)
+    if active_prefs and new_count > 0:
+        kept_listings: List[RentalListing] = []
+        kept_geo: List[Optional[GeoEnrichment]] = []
+        for idx, listing in enumerate(new_listings):
+            geo_ctx = geo_results[idx] if idx < len(geo_results) else None
+            if active_prefs.matches_post_geo_filter(geo_ctx):
+                kept_listings.append(listing)
+                kept_geo.append(geo_ctx)
+        dropped_geo = new_count - len(kept_listings)
+        if dropped_geo > 0:
+            logger.info(
+                "Post-geo filter dropped %d/%d listings exceeding commute/supermarket limits before AI.",
+                dropped_geo,
+                new_count,
+            )
+        new_listings = kept_listings
+        geo_results = kept_geo
+        new_count = len(new_listings)
+
     # 5. Multimodal AI Analysis Stage
     ai_mode_desc = "Skipped (--no-ai)"
     ai_analyzed_count = 0
@@ -844,37 +910,20 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         if args.no_ai:
             ai_results = [None] * new_count
         else:
-            is_mock_ai = getattr(args, "mock_ai", False) or settings.ai.mock_ai or (not settings.ai.is_live_available)
-            ai_mode_desc = "Deterministic Mock AI" if is_mock_ai else "Gemini Flash (Mock Fallback)"
+            has_free_ai = any(
+                os.getenv(k, "").strip()
+                for k in ("GEMINI_API_KEYS", "OPENROUTER_API_KEY", "GROQ_API_KEY", "MISTRAL_API_KEY")
+            )
+            is_mock_ai = getattr(args, "mock_ai", False) or settings.ai.mock_ai or ((not settings.ai.is_live_available) and (not has_free_ai))
+            ai_mode_desc = "Deterministic Mock AI" if is_mock_ai else "Gemini Flash + Free Vision Fallback"
             logger.info("Running AI multimodal analysis (%s)...", ai_mode_desc)
-            analyzer = AIAnalyzer(mock=is_mock_ai, fallback_on_error=True)
-
-            prefs_mgr = PreferencesManager()
-            active_prefs = None
-            if not getattr(args, "sample", False) and settings.telegram.chat_id:
-                active_prefs = prefs_mgr.get_user_preferences(settings.telegram.chat_id)
+            try:
+                max_ai_imgs = max(1, min(6, int(os.getenv("AI_MAX_IMAGES", "2"))))
+            except ValueError:
+                max_ai_imgs = 2
+            analyzer = AIAnalyzer(mock=is_mock_ai, fallback_on_error=True, max_images=max_ai_imgs)
 
             for listing in new_listings:
-                if active_prefs:
-                    check_dict = listing.model_dump()
-                    if getattr(args, "city", "all") == "all":
-                        orig_city = active_prefs.city
-                        active_prefs.city = "all"
-                        matches = active_prefs.matches_pre_filter(check_dict)
-                        active_prefs.city = orig_city
-                    else:
-                        matches = active_prefs.matches_pre_filter(check_dict)
-
-                    if not matches:
-                        logger.info(
-                            "Listing %s exceeds user budget/filters (price: %s, budget: %s). Skipping AI analysis to preserve Gemini free quota.",
-                            listing.id,
-                            listing.price_pln or listing.price_eur,
-                            active_prefs.max_price,
-                        )
-                        ai_results.append(None)
-                        continue
-
                 try:
                     ai_ctx = analyzer.analyze_listing(listing)
                     ai_results.append(ai_ctx)
@@ -885,7 +934,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
             if active_prefs and ai_analyzed_count > 0:
                 active_prefs.daily_ai_calls += ai_analyzed_count
-                prefs_mgr.save_user_preferences(active_prefs)
+                PreferencesManager().save_user_preferences(active_prefs)
 
     # Assemble EnrichedListings
     enriched_listings: List[EnrichedListing] = []
@@ -935,8 +984,6 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     # 8. Google Sheets Synchronization Stage
     sheets_synced = 0
     sheets_status = "Skipped"
-
-    webhook_url = args.sheets_url or os.getenv("GOOGLE_SHEETS_WEBHOOK_URL") or settings.sheets.webhook_url
     should_sync_sheets = (
         args.sync_sheets
         or (not args.sample and settings.sheets.auto_sync and bool(webhook_url) and not getattr(args, "no_sync_sheets", False))

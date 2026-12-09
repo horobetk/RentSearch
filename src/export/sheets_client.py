@@ -432,6 +432,32 @@ class SheetsClient:
             logger.warning("Failed pulling user statuses from Google Sheets: %s", exc)
             return None
 
+    def pull_preferences(self, chat_id: str) -> Optional[Dict[str, Any]]:
+        """
+        Pulls latest user preferences (budget, deal_type, property_type, boundary_polygon, etc.)
+        from Google Apps Script (?action=get_preferences).
+        Returns None if unconfigured, offline, or only server defaults exist.
+        """
+        if not self.is_configured() or not self.is_valid_url():
+            return None
+        cid = str(chat_id or "").strip()
+        if not cid:
+            return None
+        try:
+            res = self._get_with_retries(params={"action": "get_preferences", "chat_id": cid})
+            prefs = res.get("preferences") if isinstance(res, dict) else None
+            if (
+                isinstance(res, dict)
+                and res.get("status") == "ok"
+                and isinstance(prefs, dict)
+                and not prefs.get("is_default")
+            ):
+                return prefs
+            return None
+        except Exception as exc:
+            logger.warning("Failed pulling preferences from Google Sheets for chat %s: %s", cid, exc)
+            return None
+
     def sync_from_db(self, db: Any) -> int:
         """Syncs all users from local DB to Google Sheets 'Users & Access' tab."""
         if db is None:

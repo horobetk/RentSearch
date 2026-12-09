@@ -1,0 +1,265 @@
+"""
+Unit tests for cloud preferences sync, strict pre/post-geo filtering,
+Gemini key rotation, and free Vision/Text multi-provider fallback.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+from src.ai.ai_analyzer import AIAnalyzer
+from src.ai.free_providers import FreeMultiProviderAnalyzer
+from src.ai.gemini_client import GeminiClient
+from src.config.user_preferences import PreferencesManager, UserPreferences
+from src.export.sheets_client import SheetsClient
+from src.models.listing import GeoEnrichment, MultimodalAnalysis, RentalListing
+
+
+def _sample_listing(**overrides) -> RentalListing:
+    base = {
+        "id": "wa_strict_1",
+        "source": "otodom",
+        "country": "Poland",
+        "city": "Warszawa",
+        "title": "2 pokoje Centrum",
+        "url": "https://otodom.pl/1",
+        "price_pln": 4500.0,
+        "area_sqm": 45.0,
+        "rooms": 2,
+        "latitude": 52.23,
+        "longitude": 21.01,
+        "description": "Mieszkanie w centrum, blisko metra.",
+        "photos": [],
+        "deal_type": "rent",
+        "property_type": "apartment",
+    }
+    base.update(overrides)
+    return RentalListing(**base)
+
+
+class TestCloudFiltersAndAIFallback(unittest.TestCase):
+    """Tests for strict cloud filtering, preferences pull, and free AI fallback."""
+
+    def test_strict_pre_filter_enforces_exact_budget_and_polygon(self) -> None:
+        prefs = UserPreferences(
+            chat_id="741845719",
+            city="warsaw",
+            deal_type="rent",
+            property_type="apartment",
+            min_price=2500.0,
+            max_price=4500.0,
+            boundary_polygon=[
+                [52.20, 20.95],
+                [52.26, 20.95],
+                [52.26, 21.06],
+                [52.20, 21.06],
+            ],
+        )
+        inside_ok = _sample_listing(price_pln=4500.0, latitude=52.23, longitude=21.01)
+        over_one_zl = _sample_listing(price_pln=4501.0, latitude=52.23, longitude=21.01)
+        outside_poly = _sample_listing(price_pln=4000.0, latitude=52.35, longitude=21.15)
+
+        self.assertTrue(prefs.matches_pre_filter(inside_ok, strict=True))
+        self.assertFalse(prefs.matches_pre_filter(over_one_zl, strict=True))
+        # Legacy default strict=False keeps 15% margin compatibility
+        self.assertTrue(prefs.matches_pre_filter(over_one_zl, strict=False))
+        self.assertFalse(prefs.matches_pre_filter(outside_poly, strict=True))
+
+    def test_post_geo_filter_rejects_slow_commute_and_far_supermarket(self) -> None:
+        prefs = UserPreferences(
+            chat_id="741845719",
+            max_commute_min=25.0,
+            max_supermarket_walk_min=8.0,
+        )
+        good_geo = GeoEnrichment(
+            city_center_distance_km=4.2,
+            city_center_duration_min=18.0,
+            nearest_supermarket_name="Biedronka",
+            nearest_supermarket_distance_m=400.0,
+            nearest_supermarket_walk_min=5.0,
+            transit_distance_m=200.0,
+        )
+        slow_commute = GeoEnrichment(
+            city_center_distance_km=14.0,
+            city_center_duration_min=35.0,
+            nearest_supermarket_name="Biedronka",
+            nearest_supermarket_distance_m=320.0,
+            nearest_supermarket_walk_min=4.0,
+            transit_distance_m=250.0,
+        )
+        far_shop = GeoEnrichment(
+            city_center_distance_km=4.0,
+            city_center_duration_min=15.0,
+            nearest_supermarket_name="Lidl",
+            nearest_supermarket_distance_m=950.0,
+            nearest_supermarket_walk_min=12.0,
+            transit_distance_m=180.0,
+        )
+        self.assertTrue(prefs.matches_post_geo_filter(good_geo))
+        self.assertTrue(prefs.matches_post_geo_filter(None))
+        self.assertFalse(prefs.matches_post_geo_filter(slow_commute))
+        self.assertFalse(prefs.matches_post_geo_filter(far_shop))
+
+    def test_sheets_client_pull_preferences_ignores_defaults(self) -> None:
+        session = MagicMock()
+        client = SheetsClient(
+            webhook_url="https://script.google.com/macros/s/AKfycbTest123456/exec",
+            session=session,
+        )
+        client._get_with_retries = MagicMock(
+            return_value={
+                "status": "ok",
+                "preferences": {"chat_id": "741845719", "city": "warsaw", "is_default": True},
+            }
+        )
+        self.assertIsNone(client.pull_preferences("741845719"))
+
+        client._get_with_retries.return_value = {
+            "status": "ok",
+            "preferences": {
+                "chat_id": "741845719",
+                "city": "venezia",
+                "max_price": 1200,
+                "boundary_polygon": [[45.43, 12.31], [45.45, 12.31], [45.44, 12.35]],
+                "is_default": False,
+            },
+        }
+        pulled = client.pull_preferences("741845719")
+        self.assertIsNotNone(pulled)
+        self.assertEqual(pulled["city"], "venezia")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mgr = PreferencesManager(storage_path=os.path.join(tmpdir, "prefs.json"))
+            updated = mgr.update_from_webapp_payload("741845719", pulled)
+            self.assertEqual(updated.city, "venezia")
+            self.assertTrue(updated.is_onboarded)
+            self.assertEqual(len(updated.boundary_polygon or []), 3)
+
+    def test_free_multi_provider_and_ai_analyzer_fallback(self) -> None:
+        listing = _sample_listing()
+        mock_json_body = json.dumps(
+            {
+                "base_rent": 4500,
+                "admin_fee": 600,
+                "estimated_utilities": 200,
+                "true_total_monthly_cost": 5300,
+                "renovation_grade": "Modern",
+                "pet_policy": "Allowed",
+                "lease_terms": "12 months",
+                "red_flags": [],
+                "suitability_score": 88,
+                "summary": "Modern central apartment.",
+                "photo_evidence": "Clean interior.",
+            }
+        )
+        mock_resp = MagicMock(ok=True, status_code=200)
+        mock_resp.json.return_value = {"choices": [{"message": {"content": mock_json_body}}]}
+        mock_session = MagicMock()
+        mock_session.post.return_value = mock_resp
+
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "sk-or-test-123"}, clear=False):
+            free = FreeMultiProviderAnalyzer(session=mock_session)
+            self.assertTrue(free.is_available())
+            res = free.analyze_listing(listing)
+            self.assertEqual(res.renovation_grade, "Modern")
+            self.assertEqual(res.suitability_score, 88)
+            self.assertEqual(res.true_total_monthly_cost, 5300.0)
+
+        with patch.dict(
+            os.environ,
+            {"GEMINI_API_KEY": "your_gemini_api_key_here", "OPENROUTER_API_KEY": "sk-or-test-123", "MOCK_AI": "false"},
+            clear=False,
+        ):
+            analyzer = AIAnalyzer(mock=False, fallback_on_error=True)
+            self.assertEqual(analyzer.mode, "free_providers")
+
+        # Test Gemini failure cascading to free provider then to mock
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "AIzaSyTestFakeKey123", "MOCK_AI": "false"}, clear=False):
+            with patch("src.ai.gemini_analyzer.GeminiAnalyzer") as mock_gem_cls:
+                mock_gem_inst = MagicMock()
+                mock_gem_inst.analyze_listing.side_effect = RuntimeError("429 Quota exceeded")
+                mock_gem_cls.return_value = mock_gem_inst
+
+                analyzer = AIAnalyzer(mock=False, fallback_on_error=True)
+                analyzer.free_analyzer = MagicMock()
+                analyzer.free_analyzer.is_available.return_value = True
+                expected = MultimodalAnalysis(
+                    base_rent=4500.0,
+                    admin_fee=0.0,
+                    estimated_utilities=0.0,
+                    true_total_monthly_cost=4500.0,
+                    cost_breakdown={
+                        "base_rent": 4500.0,
+                        "admin_fee": 0.0,
+                        "estimated_utilities": 0.0,
+                        "true_total_monthly_cost": 4500.0,
+                        "currency": "PLN",
+                    },
+                    renovation_grade="Good",
+                    pet_policy="Allowed",
+                    lease_terms="Standard",
+                    red_flags=[],
+                    suitability_score=81,
+                    summary="OpenRouter fallback worked.",
+                    photo_evidence="Checked.",
+                )
+                analyzer.free_analyzer.analyze_listing.return_value = expected
+                out = analyzer.analyze_listing(listing)
+                self.assertEqual(out.suitability_score, 81)
+
+    def test_gemini_client_rotates_keys_on_429(self) -> None:
+        class FakeClient:
+            def __init__(self, api_key: str):
+                self.api_key = api_key
+                self.models = self
+
+            def generate_content(self, model, contents, config):
+                if self.api_key == "AIzaSyKeyOne":
+                    err = RuntimeError("429 RESOURCE_EXHAUSTED quota")
+                    err.code = 429
+                    raise err
+                return SimpleNamespace(
+                    parsed=MultimodalAnalysis(
+                        base_rent=3000.0,
+                        admin_fee=0.0,
+                        estimated_utilities=0.0,
+                        true_total_monthly_cost=3000.0,
+                        cost_breakdown={
+                            "base_rent": 3000.0,
+                            "admin_fee": 0.0,
+                            "estimated_utilities": 0.0,
+                            "true_total_monthly_cost": 3000.0,
+                            "currency": "PLN",
+                        },
+                        renovation_grade="Good",
+                        pet_policy="Unknown",
+                        lease_terms="Standard",
+                        red_flags=[],
+                        suitability_score=77,
+                        summary="Rotated key ok.",
+                        photo_evidence="None",
+                    )
+                )
+
+        with patch.dict(
+            os.environ,
+            {"GEMINI_API_KEY": "AIzaSyKeyOne", "GEMINI_API_KEYS": "AIzaSyKeyTwo"},
+            clear=False,
+        ):
+            with patch("src.ai.gemini_client.genai.Client", side_effect=FakeClient):
+                rl = MagicMock()
+                rl.execute_with_retry.side_effect = lambda fn: fn()
+                client = GeminiClient(rate_limiter=rl)
+                self.assertEqual(len(client.api_keys), 2)
+                parsed = client.generate_structured(["hello"], MultimodalAnalysis)
+                self.assertEqual(parsed.suitability_score, 77)
+                self.assertEqual(client.api_key, "AIzaSyKeyTwo")
+
+
+if __name__ == "__main__":
+    unittest.main()
