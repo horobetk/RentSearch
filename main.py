@@ -94,10 +94,12 @@ def normalize_city_arg(val: str) -> str:
         return "warsaw"
     elif raw in ("venezia", "venice", "mestre", "it", "italy", "venezia (mestre)", "venezia mestre"):
         return "venezia"
+    elif raw in ("treviso_mestre", "treviso-mestre", "treviso", "veneto", "tessera", "favaro", "mogliano"):
+        return "treviso_mestre"
     elif raw in ("all", "both", ""):
         return "all"
     raise argparse.ArgumentTypeError(
-        f"Invalid city '{val}'. Allowed options: 'warsaw', 'venezia', 'all' (case-insensitive)."
+        f"Invalid city '{val}'. Allowed options: 'warsaw', 'venezia', 'treviso_mestre', 'all' (case-insensitive)."
     )
 
 
@@ -693,29 +695,45 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             print(format_summary_table(stats))
             return stats
 
-    # 1.5 Load Cloud / Local User Preferences BEFORE Live Scrapers (so deal_type & property_type drive scraping)
+    # 1.5 Load Cloud / Local User Preferences BEFORE Live Scrapers (multi-user + single-user fallback)
     active_prefs: Optional[UserPreferences] = None
+    active_user_prefs: List[UserPreferences] = []
     prefs_path = data_dir / "user_preferences.json"
     prefs_mgr = PreferencesManager(storage_path=prefs_path)
     webhook_url = args.sheets_url or os.getenv("GOOGLE_SHEETS_WEBHOOK_URL") or settings.sheets.webhook_url
-    if not getattr(args, "sample", False) and settings.telegram.chat_id:
-        if webhook_url:
-            cloud_prefs = SheetsClient(webhook_url=webhook_url).pull_preferences(settings.telegram.chat_id)
-            if cloud_prefs:
-                active_prefs = prefs_mgr.update_from_webapp_payload(settings.telegram.chat_id, cloud_prefs)
-                logger.info(
-                    "Synced cloud preferences for chat %s (city=%s, deal=%s, prop=%s, max_price=%s, polygon=%s vertices).",
-                    settings.telegram.chat_id,
-                    active_prefs.city,
-                    active_prefs.deal_type,
-                    active_prefs.property_type,
-                    active_prefs.max_price,
-                    len(active_prefs.boundary_polygon) if active_prefs.boundary_polygon else 0,
-                )
-        if active_prefs is None:
-            local_prefs = prefs_mgr.get_user_preferences(settings.telegram.chat_id)
-            if local_prefs.is_onboarded:
-                active_prefs = local_prefs
+    if not getattr(args, "sample", False):
+        sheets_reader = SheetsClient(webhook_url=webhook_url) if webhook_url else None
+        if sheets_reader is not None:
+            for cloud_item in sheets_reader.pull_all_preferences():
+                u_cid = str(cloud_item.get("chat_id") or "").strip()
+                if u_cid:
+                    u_obj = prefs_mgr.update_from_webapp_payload(u_cid, cloud_item)
+                    active_user_prefs.append(u_obj)
+            if not active_user_prefs and settings.telegram.chat_id:
+                cloud_prefs = sheets_reader.pull_preferences(settings.telegram.chat_id)
+                if cloud_prefs:
+                    u_obj = prefs_mgr.update_from_webapp_payload(settings.telegram.chat_id, cloud_prefs)
+                    active_user_prefs.append(u_obj)
+        if not active_user_prefs:
+            local_map = prefs_mgr.load_all()
+            onboarded_locals = [p for p in local_map.values() if p.is_onboarded]
+            if onboarded_locals:
+                active_user_prefs.extend(onboarded_locals)
+            elif settings.telegram.chat_id:
+                local_prefs = prefs_mgr.get_user_preferences(settings.telegram.chat_id)
+                if local_prefs.is_onboarded:
+                    active_user_prefs.append(local_prefs)
+
+        if active_user_prefs:
+            admin_cid = str(settings.telegram.chat_id or "").strip()
+            active_prefs = next((p for p in active_user_prefs if str(p.chat_id) == admin_cid), active_user_prefs[0])
+            logger.info(
+                "Loaded %d active user preference profile(s) (primary city=%s, deal=%s, prop=%s).",
+                len(active_user_prefs),
+                active_prefs.city,
+                active_prefs.deal_type,
+                active_prefs.property_type,
+            )
 
     scrape_deal_type = active_prefs.deal_type if active_prefs else "rent"
     scrape_property_type = active_prefs.property_type if active_prefs else "apartment"
@@ -735,96 +753,118 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
         if city in ("warsaw", "all"):
             raw_listings.extend(loader.load_warsaw(limit=limit))
-        if city in ("venezia", "all"):
+        if city in ("venezia", "treviso_mestre", "all"):
             raw_listings.extend(loader.load_venezia(limit=limit))
     else:
-        # Live scraping with decoupled city-level fallbacks
-        if city in ("warsaw", "all"):
-            logger.info("Invoking Warsaw live scrapers (Otodom & OLX)...")
-            warsaw_listings: List[RentalListing] = []
-            otodom = OtodomScraper(timeout=15, fallback_enabled=False)
-            olx = OlxScraper(timeout=15, fallback_enabled=False)
-            try:
-                warsaw_listings.extend(
-                    otodom.fetch_listings(
-                        limit=limit or 10,
-                        deal_type=scrape_deal_type,
-                        property_type=scrape_property_type,
-                    )
+        # Live scraping parameterized across active user search profiles (or primary defaults)
+        scrape_jobs: List[tuple[str, str, str, Optional[float]]] = []
+        if active_user_prefs:
+            seen_jobs = set()
+            for u_p in active_user_prefs:
+                u_city = (u_p.city or "all").lower()
+                eff_max = (
+                    float(u_p.max_price) * (1.0 + max(0.0, float(u_p.negotiation_buffer_pct or 0.0)) / 100.0)
+                    if u_p.max_price is not None
+                    else None
                 )
-            except Exception as exc:
-                logger.warning("Otodom scraper failed: %s", exc)
-            try:
-                warsaw_listings.extend(
-                    olx.fetch_listings(
-                        limit=limit or 10,
-                        deal_type=scrape_deal_type,
-                        property_type=scrape_property_type,
-                    )
-                )
-            except Exception as exc:
-                logger.warning("OLX scraper failed: %s", exc)
+                target_buckets: List[str] = []
+                if city == "warsaw":
+                    if u_city in ("warsaw", "all"):
+                        target_buckets = ["warsaw"]
+                elif city in ("venezia", "treviso_mestre"):
+                    if u_city in ("venezia", "treviso_mestre", "all"):
+                        target_buckets = [city if city == "treviso_mestre" else u_city]
+                        if target_buckets == ["all"]:
+                            target_buckets = [city]
+                else:
+                    if u_city == "all":
+                        target_buckets = ["warsaw", "venezia"]
+                    elif u_city in ("warsaw", "venezia", "treviso_mestre"):
+                        target_buckets = [u_city]
+                for tb in target_buckets:
+                    jkey = (tb, u_p.deal_type, u_p.property_type, round(eff_max, 0) if eff_max else None)
+                    if jkey not in seen_jobs:
+                        seen_jobs.add(jkey)
+                        scrape_jobs.append(jkey)
 
-            if not warsaw_listings:
-                logger.warning(
-                    "All live scrapers for Warsaw yielded 0 listings. Gracefully falling back to sample listings for Warsaw."
-                )
-                sample_dir = data_dir if (data_dir / "sample_listings_warsaw.json").exists() else (root / "data")
-                loader = SampleListingLoader(data_dir=sample_dir)
-                if "WARSAW_SAMPLE_PATH" in os.environ:
-                    loader.warsaw_file = Path(os.environ["WARSAW_SAMPLE_PATH"]).resolve()
-                warsaw_listings.extend(loader.load_warsaw(limit=limit))
+        if not scrape_jobs:
+            default_buckets = ["warsaw", "venezia"] if city == "all" else [city]
+            for tb in default_buckets:
+                scrape_jobs.append((tb, scrape_deal_type, scrape_property_type, None))
 
-            raw_listings.extend(warsaw_listings)
+        collected_by_cid: Dict[str, RentalListing] = {}
+        need_warsaw_fallback = False
+        need_venezia_fallback = False
+        warsaw_any_scraped = False
+        venezia_any_scraped = False
 
-        if city in ("venezia", "all"):
-            logger.info("Invoking Venezia live scrapers (Subito, Immobiliare & Idealista)...")
-            venezia_listings: List[RentalListing] = []
-            subito = SubitoScraper(timeout=15, fallback_enabled=False)
-            immo = ImmobiliareScraper(timeout=15, fallback_enabled=False)
-            idea = IdealistaScraper(timeout=15, fallback_enabled=False)
-            try:
-                venezia_listings.extend(
-                    subito.fetch_listings(
-                        limit=limit or 10,
-                        deal_type=scrape_deal_type,
-                        property_type=scrape_property_type,
-                    )
+        for j_city, j_deal, j_prop, j_max_price in scrape_jobs:
+            if j_city == "warsaw":
+                need_warsaw_fallback = True
+                logger.info("Invoking Warsaw live scrapers (Otodom & OLX) [deal=%s, prop=%s]...", j_deal, j_prop)
+                otodom = OtodomScraper(timeout=15, fallback_enabled=False)
+                olx = OlxScraper(timeout=15, fallback_enabled=False)
+                for s_obj, s_label in ((otodom, "Otodom"), (olx, "OLX")):
+                    try:
+                        for item in s_obj.fetch_listings(
+                            limit=limit or 10,
+                            deal_type=j_deal,
+                            property_type=j_prop,
+                            max_price=j_max_price,
+                        ):
+                            collected_by_cid[item.composite_id] = item
+                            warsaw_any_scraped = True
+                    except Exception as exc:
+                        logger.warning("%s scraper failed: %s", s_label, exc)
+            elif j_city in ("venezia", "treviso_mestre"):
+                need_venezia_fallback = True
+                logger.info(
+                    "Invoking Italy (%s) live scrapers (Subito, Immobiliare & Idealista) [deal=%s, prop=%s, max=%s]...",
+                    j_city,
+                    j_deal,
+                    j_prop,
+                    j_max_price,
                 )
-            except Exception as exc:
-                logger.warning("Subito scraper failed: %s", exc)
-            try:
-                venezia_listings.extend(
-                    immo.fetch_listings(
-                        limit=limit or 10,
-                        deal_type=scrape_deal_type,
-                        property_type=scrape_property_type,
-                    )
-                )
-            except Exception as exc:
-                logger.warning("Immobiliare scraper failed: %s", exc)
-            try:
-                venezia_listings.extend(
-                    idea.fetch_listings(
-                        limit=limit or 10,
-                        deal_type=scrape_deal_type,
-                        property_type=scrape_property_type,
-                    )
-                )
-            except Exception as exc:
-                logger.warning("Idealista scraper failed: %s", exc)
+                subito = SubitoScraper(timeout=15, fallback_enabled=False)
+                immo = ImmobiliareScraper(timeout=15, fallback_enabled=False)
+                idea = IdealistaScraper(timeout=15, fallback_enabled=False)
+                for s_obj, s_label in ((subito, "Subito"), (immo, "Immobiliare"), (idea, "Idealista")):
+                    try:
+                        for item in s_obj.fetch_listings(
+                            city=j_city,
+                            limit=limit or 10,
+                            deal_type=j_deal,
+                            property_type=j_prop,
+                            max_price=j_max_price,
+                        ):
+                            collected_by_cid[item.composite_id] = item
+                            venezia_any_scraped = True
+                    except Exception as exc:
+                        logger.warning("%s scraper failed: %s", s_label, exc)
 
-            if not venezia_listings:
-                logger.warning(
-                    "All live scrapers for Venezia yielded 0 listings. Gracefully falling back to sample listings for Venezia."
-                )
-                sample_dir = data_dir if (data_dir / "sample_listings_venezia.json").exists() else (root / "data")
-                loader = SampleListingLoader(data_dir=sample_dir)
-                if "VENEZIA_SAMPLE_PATH" in os.environ:
-                    loader.venezia_file = Path(os.environ["VENEZIA_SAMPLE_PATH"]).resolve()
-                venezia_listings.extend(loader.load_venezia(limit=limit))
+        if need_warsaw_fallback and not warsaw_any_scraped:
+            logger.warning(
+                "All live scrapers for Warsaw yielded 0 listings. Gracefully falling back to sample listings for Warsaw."
+            )
+            sample_dir = data_dir if (data_dir / "sample_listings_warsaw.json").exists() else (root / "data")
+            loader = SampleListingLoader(data_dir=sample_dir)
+            if "WARSAW_SAMPLE_PATH" in os.environ:
+                loader.warsaw_file = Path(os.environ["WARSAW_SAMPLE_PATH"]).resolve()
+            for item in loader.load_warsaw(limit=limit):
+                collected_by_cid[item.composite_id] = item
 
-            raw_listings.extend(venezia_listings)
+        if need_venezia_fallback and not venezia_any_scraped:
+            logger.warning(
+                "All live scrapers for Venezia/Veneto yielded 0 listings. Gracefully falling back to sample listings for Venezia."
+            )
+            sample_dir = data_dir if (data_dir / "sample_listings_venezia.json").exists() else (root / "data")
+            loader = SampleListingLoader(data_dir=sample_dir)
+            if "VENEZIA_SAMPLE_PATH" in os.environ:
+                loader.venezia_file = Path(os.environ["VENEZIA_SAMPLE_PATH"]).resolve()
+            for item in loader.load_venezia(limit=limit):
+                collected_by_cid[item.composite_id] = item
+
+        raw_listings.extend(collected_by_cid.values())
 
         # Dynamic invocation for any newly configured countries in settings.yaml
         for c_key, c_conf in settings.countries.items():
@@ -872,20 +912,25 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         else:
             logger.info("0 new listings to process. Downstream enrichment skipped.")
 
-    # 3.5 Strict Pre-Filter (BEFORE Geo & AI to save free quota)
-    if active_prefs and new_count > 0:
+    # 3.5 Strict Pre-Filter (BEFORE Geo & AI to save free quota; keeps items matching >=1 active user)
+    if active_user_prefs and new_count > 0:
         kept_pre: List[RentalListing] = []
         cli_city = getattr(args, "city", "all")
         for listing in new_listings:
             check_dict = listing.model_dump()
-            if cli_city and cli_city.lower() != "all":
-                orig_city = active_prefs.city
-                active_prefs.city = "all"
-                ok = active_prefs.matches_pre_filter(check_dict, strict=True)
-                active_prefs.city = orig_city
-            else:
-                ok = active_prefs.matches_pre_filter(check_dict, strict=True)
-            if ok:
+            matched_any = False
+            for u_p in active_user_prefs:
+                if cli_city and cli_city.lower() != "all" and len(active_user_prefs) == 1:
+                    orig_city = u_p.city
+                    u_p.city = "all"
+                    ok = u_p.matches_pre_filter(check_dict, strict=True)
+                    u_p.city = orig_city
+                else:
+                    ok = u_p.matches_pre_filter(check_dict, strict=True)
+                if ok:
+                    matched_any = True
+                    break
+            if matched_any:
                 kept_pre.append(listing)
         dropped_pre = new_count - len(kept_pre)
         if dropped_pre > 0:
@@ -930,12 +975,12 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         logger.info("Zero new listings to enrich. Skipping geospatial and AI analysis.")
 
     # 4.5 Post-Geo Filter (commute / supermarket walk limits BEFORE AI)
-    if active_prefs and new_count > 0:
+    if active_user_prefs and new_count > 0:
         kept_listings: List[RentalListing] = []
         kept_geo: List[Optional[GeoEnrichment]] = []
         for idx, listing in enumerate(new_listings):
             geo_ctx = geo_results[idx] if idx < len(geo_results) else None
-            if active_prefs.matches_post_geo_filter(geo_ctx):
+            if any(u_p.matches_post_geo_filter(geo_ctx) for u_p in active_user_prefs):
                 kept_listings.append(listing)
                 kept_geo.append(geo_ctx)
         dropped_geo = new_count - len(kept_listings)
@@ -988,23 +1033,21 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                 active_prefs.daily_ai_calls += ai_analyzed_count
                 prefs_mgr.save_user_preferences(active_prefs)
 
-    # 5.5 Post-AI Pet Policy Filter (pets_required)
-    if active_prefs and active_prefs.pets_required and new_count > 0:
+    # 5.5 Post-AI Filter (pets_required, condition_filter, exclude occupied/nuda proprieta/auctions)
+    if active_user_prefs and new_count > 0:
         kept_l: List[RentalListing] = []
         kept_g: List[Optional[GeoEnrichment]] = []
         kept_a: List[Any] = []
         for idx, listing in enumerate(new_listings):
             g_ctx = geo_results[idx] if idx < len(geo_results) else None
             a_ctx = ai_results[idx] if idx < len(ai_results) else None
-            pet_val = str(getattr(a_ctx, "pet_policy", "") or "").strip().lower()
-            if pet_val == "forbidden":
-                continue
-            kept_l.append(listing)
-            kept_g.append(g_ctx)
-            kept_a.append(a_ctx)
-        dropped_pets = new_count - len(kept_l)
-        if dropped_pets > 0:
-            logger.info("Post-AI pets filter dropped %d/%d listings with pet_policy='Forbidden'.", dropped_pets, new_count)
+            if any(u_p.matches_post_ai_filter(listing, a_ctx) for u_p in active_user_prefs):
+                kept_l.append(listing)
+                kept_g.append(g_ctx)
+                kept_a.append(a_ctx)
+        dropped_post_ai = new_count - len(kept_l)
+        if dropped_post_ai > 0:
+            logger.info("Post-AI filter dropped %d/%d listings not matching user condition/pets/legal rules.", dropped_post_ai, new_count)
         new_listings = kept_l
         geo_results = kept_g
         ai_results = kept_a
@@ -1092,19 +1135,46 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             tg_webapp_url = getattr(args, "webapp_url", None) or settings.telegram.webapp_url
             if tg_webapp_url:
                 tg_webapp_url = tg_webapp_url.strip().rstrip("/")
-            bot_client = TelegramBotClient(
-                bot_token=settings.telegram.bot_token,
-                chat_id=settings.telegram.chat_id,
-                webapp_url=tg_webapp_url,
-            )
-            dispatcher = TelegramDispatcher(
-                bot_client=bot_client,
-                min_score=settings.telegram.min_score,
-            )
-            tg_res = dispatcher.dispatch(enriched_listings)
-            tg_dispatched = tg_res.get("dispatched", 0)
-            tg_status = tg_res.get("status", "success")
-            logger.info("Telegram dispatch completed: %d cards sent.", tg_dispatched)
+            if len(active_user_prefs) > 1:
+                total_dispatched = 0
+                for u_p in active_user_prefs:
+                    user_items = [
+                        el
+                        for el in enriched_listings
+                        if u_p.matches_pre_filter(el.model_dump(), strict=True)
+                        and u_p.matches_post_geo_filter(el.geo)
+                        and u_p.matches_post_ai_filter(el, el.ai)
+                    ]
+                    if not user_items:
+                        continue
+                    u_client = TelegramBotClient(
+                        bot_token=settings.telegram.bot_token,
+                        chat_id=str(u_p.chat_id),
+                        webapp_url=tg_webapp_url,
+                    )
+                    u_disp = TelegramDispatcher(
+                        bot_client=u_client,
+                        min_score=settings.telegram.min_score,
+                    )
+                    u_res = u_disp.dispatch(user_items)
+                    total_dispatched += int(u_res.get("dispatched", 0) or 0)
+                tg_dispatched = total_dispatched
+                tg_status = "success"
+                logger.info("Multi-user Telegram dispatch completed: %d total cards sent across %d users.", tg_dispatched, len(active_user_prefs))
+            else:
+                bot_client = TelegramBotClient(
+                    bot_token=settings.telegram.bot_token,
+                    chat_id=settings.telegram.chat_id,
+                    webapp_url=tg_webapp_url,
+                )
+                dispatcher = TelegramDispatcher(
+                    bot_client=bot_client,
+                    min_score=settings.telegram.min_score,
+                )
+                tg_res = dispatcher.dispatch(enriched_listings)
+                tg_dispatched = tg_res.get("dispatched", 0)
+                tg_status = tg_res.get("status", "success")
+                logger.info("Telegram dispatch completed: %d cards sent.", tg_dispatched)
 
     # 10. Optional Telegram Serverless (tgcloud) Ingest Push
     if not args.dry_run and new_count > 0:

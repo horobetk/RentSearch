@@ -23,6 +23,25 @@ VENEZIA_MESTRE_COORDS: Dict[str, tuple[float, float]] = {
     "piazza ferretto": (45.4938, 12.2412),
     "stazione mestre": (45.4828, 12.2325),
     "marghera": (45.4740, 12.2180),
+    "tessera": (45.5042, 12.3328),
+    "favaro veneto": (45.5067, 12.2856),
+    "favaro": (45.5067, 12.2856),
+    "campalto": (45.4900, 12.2860),
+    "carpenedo": (45.5020, 12.2470),
+    "zelarino": (45.5050, 12.2030),
+    "chirignago": (45.4940, 12.1980),
+    "mogliano veneto": (45.5614, 12.2356),
+    "mogliano": (45.5614, 12.2356),
+    "preganziol": (45.6010, 12.2340),
+    "quinto di treviso": (45.6470, 12.1640),
+    "quinto": (45.6470, 12.1640),
+    "treviso": (45.6669, 12.2430),
+    "casier": (45.6430, 12.2970),
+    "paese": (45.6730, 12.1630),
+    "marcon": (45.5570, 12.2990),
+    "spinea": (45.4960, 12.1590),
+    "martellago": (45.5450, 12.1580),
+    "quarto d'altino": (45.5760, 12.3710),
     "cannaregio": (45.4450, 12.3280),
     "san marco": (45.4340, 12.3380),
     "dorsoduro": (45.4310, 12.3250),
@@ -51,29 +70,58 @@ class ImmobiliareScraper(BaseScraper):
         )
         self.search_url = self.build_url(deal_type="rent", property_type="apartment")
 
-    def build_url(self, deal_type: str = "rent", property_type: str = "apartment") -> str:
+    def build_url(
+        self,
+        deal_type: str = "rent",
+        property_type: str = "apartment",
+        location_slug: str = "venezia",
+        max_price: Optional[float] = None,
+    ) -> str:
         """
-        Builds search URL for Immobiliare.it parameterized by deal_type and property_type.
-        deal_type: 'rent' (/affitto-case/) vs 'buy' (/vendita-case/)
-        property_type: 'apartment' vs 'house' (adds &tipoProprieta=case)
+        Builds search URL for Immobiliare.it parameterized by deal_type, property_type,
+        location_slug ('venezia' or 'treviso-provincia'), and optional max_price.
         """
         deal_part = "vendita-case" if (deal_type or "").lower() == "buy" else "affitto-case"
         prop_param = "&tipoProprieta=case" if (property_type or "").lower() == "house" else ""
-        return f"https://www.immobiliare.it/{deal_part}/venezia/?criterio=rilevanza{prop_param}"
+        price_param = f"&prezzoMassimo={int(max_price)}" if max_price and max_price > 0 else ""
+        return f"https://www.immobiliare.it/{deal_part}/{location_slug}/?criterio=rilevanza{prop_param}{price_param}"
 
     def _scrape_live(
         self,
         limit: int = 10,
         deal_type: str = "rent",
         property_type: str = "apartment",
+        city: Optional[str] = None,
+        max_price: Optional[float] = None,
     ) -> List[RentalListing]:
-        """Scrape live listings from Immobiliare.it."""
-        url = self.build_url(deal_type=deal_type, property_type=property_type)
-        response = self._request(url)
-        listings = self._parse_next_data(response.text, limit, deal_type=deal_type, property_type=property_type)
-        if not listings:
-            listings = self._parse_html(response.text, limit, deal_type=deal_type, property_type=property_type)
-        return listings
+        """Scrape live listings from Immobiliare.it (supports Treviso-Mestre airport corridor)."""
+        c_norm = (city or "").strip().lower()
+        if c_norm in ("treviso_mestre", "treviso"):
+            targets = [("venezia", "Venezia"), ("treviso-provincia", "Treviso")]
+        else:
+            targets = [("venezia", "Venezia")]
+
+        all_listings: List[RentalListing] = []
+        per_target = max(1, (limit + len(targets) - 1) // len(targets))
+        for slug, fallback_city in targets:
+            if len(all_listings) >= limit:
+                break
+            url = self.build_url(
+                deal_type=deal_type,
+                property_type=property_type,
+                location_slug=slug,
+                max_price=max_price,
+            )
+            response = self._request(url)
+            batch = self._parse_next_data(
+                response.text, per_target, deal_type=deal_type, property_type=property_type, default_city=fallback_city
+            )
+            if not batch:
+                batch = self._parse_html(
+                    response.text, per_target, deal_type=deal_type, property_type=property_type, default_city=fallback_city
+                )
+            all_listings.extend(batch)
+        return all_listings[:limit]
 
     def _parse_next_data(
         self,
@@ -81,6 +129,7 @@ class ImmobiliareScraper(BaseScraper):
         limit: int,
         deal_type: str = "rent",
         property_type: str = "apartment",
+        default_city: str = "Venezia",
     ) -> List[RentalListing]:
         """Extract listings from __NEXT_DATA__ JSON script tag if available."""
         clean_deal = "buy" if (deal_type or "").lower() == "buy" else "rent"
@@ -116,8 +165,13 @@ class ImmobiliareScraper(BaseScraper):
                 location = properties.get("location", {})
                 lat = location.get("latitude")
                 lon = location.get("longitude")
+                loc_city = str(
+                    location.get("city")
+                    or location.get("province")
+                    or default_city
+                ).strip() or default_city
 
-                coords = (float(lat), float(lon)) if (lat and lon) else VENEZIA_DEFAULT_CENTER
+                coords = (float(lat), float(lon)) if (lat and lon) else VENEZIA_MESTRE_COORDS.get(loc_city.lower(), VENEZIA_DEFAULT_CENTER)
 
                 url = f"https://www.immobiliare.it/annunci/{ad_id}/"
 
@@ -125,7 +179,7 @@ class ImmobiliareScraper(BaseScraper):
                     id=f"immobiliare_{ad_id}",
                     source="immobiliare",
                     country="Italy",
-                    city="Venezia",
+                    city=loc_city,
                     title=title,
                     url=url,
                     price_pln=None,
@@ -152,6 +206,7 @@ class ImmobiliareScraper(BaseScraper):
         limit: int,
         deal_type: str = "rent",
         property_type: str = "apartment",
+        default_city: str = "Venezia",
     ) -> List[RentalListing]:
         """Parse HTML cards from Immobiliare search results."""
         clean_deal = "buy" if (deal_type or "").lower() == "buy" else "rent"
@@ -204,11 +259,13 @@ class ImmobiliareScraper(BaseScraper):
                     rooms = int(rooms_match.group(1))
 
                 # Location coordinate matching
-                coords = VENEZIA_DEFAULT_CENTER
+                coords = VENEZIA_MESTRE_COORDS.get(default_city.lower(), VENEZIA_DEFAULT_CENTER)
+                matched_city = default_city
                 card_lower = card_text.lower()
                 for district, dist_coords in VENEZIA_MESTRE_COORDS.items():
                     if district in card_lower:
                         coords = dist_coords
+                        matched_city = district.title()
                         break
 
                 img_elem = card.find("img")
@@ -218,7 +275,7 @@ class ImmobiliareScraper(BaseScraper):
                     id=f"immobiliare_{ad_id}",
                     source="immobiliare",
                     country="Italy",
-                    city="Venezia",
+                    city=matched_city,
                     title=title,
                     url=url,
                     price_pln=None,

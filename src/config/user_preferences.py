@@ -8,17 +8,140 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Set, Union
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.models.listing import CITY_SYNONYMS, RentalListing
 
 logger = logging.getLogger("rentsearch.config.preferences")
+
+VENETO_CORRIDOR_TOKENS = (
+    "venezia",
+    "venice",
+    "mestre",
+    "treviso",
+    "tessera",
+    "favaro",
+    "quinto",
+    "mogliano",
+    "preganziol",
+    "marcon",
+    "spinea",
+    "casier",
+    "paese",
+    "campalto",
+    "zelarino",
+    "carpenedo",
+    "chirignago",
+    "quarto d'altino",
+    "martellago",
+    "marghera",
+)
+
+HOUSE_SUBTYPE_PATTERNS: Dict[str, tuple[str, ...]] = {
+    "casa_indipendente": (
+        "casa indipendente",
+        "villa singola",
+        "casa singola",
+        "villetta indipendente",
+    ),
+    "rustico": ("rustico", "casale", "colonica", "cascina"),
+    "porzione": (
+        "porzione di casa",
+        "porzione indipendente",
+        "porzione",
+        "bifamiliare",
+        "trifamiliare",
+    ),
+    "terratetto": (
+        "terratetto",
+        "terra-tetto",
+        "terra tetto",
+        "villetta a schiera",
+        "a schiera",
+        "cielo-terra",
+        "cielo terra",
+    ),
+}
+
+
+def classify_listing_flags(title: str = "", description: str = "") -> Dict[str, Any]:
+    """
+    Classifies Italian/Polish property listing text into investment, occupancy,
+    renovation, auction, and house-subtype boolean flags for zero-token pre-filtering.
+    """
+    text = f"{title or ''} {description or ''}".lower()
+
+    negated_occupied = bool(re.search(r"\b(?:non\s+locat|libero\s+da\s+inquilin)", text))
+    is_occupied = (
+        not negated_occupied
+        and bool(
+            re.search(
+                r"\b(?:locat[oia]|a\s+reddito|con\s+inquilin[oi]|affittat[oia]|occupat[oia]|messo\s+a\s+reddito|wynajmowane\s+z\s+najemc)\b",
+                text,
+            )
+        )
+    )
+    is_nuda_proprieta = bool(re.search(r"\b(?:nuda\s+propriet[aà]|usufrutt[oi]|usufruttuari[oa])\b", text))
+    is_auction = bool(
+        re.search(
+            r"\b(?:ast[ae]|asta\s+giudiziaria|in\s+asta|tribunale|lotto\s+unico|offerta\s+minima|esecuzione\s+immobiliare|licytacja\s+komornicza)\b",
+            text,
+        )
+    )
+    is_needs_renovation = bool(
+        re.search(
+            r"\b(?:da\s+ristrutturare|ristrutturare|da\s+riammodernare|da\s+sistemare|da\s+riattare|grezzo|do\s+remontu|stan\s+surowy)\b",
+            text,
+        )
+    )
+    is_turnkey_new = (
+        not is_needs_renovation
+        and bool(
+            re.search(
+                r"\b(?:nuova\s+costruzione|appena\s+ristrutturat[oa]|completamente\s+ristrutturat[oa]|chiavi\s+in\s+mano|pari\s+al\s+nuovo|deweloperski)\b",
+                text,
+            )
+        )
+    )
+    is_explicitly_free = bool(
+        re.search(
+            r"\b(?:libero\s+subito|libero\s+al\s+rogito|libero\s+da\s+subito|disponibile\s+subito)\b",
+            text,
+        )
+    )
+
+    matched_subtypes: Set[str] = set()
+    for subtype_key, keywords in HOUSE_SUBTYPE_PATTERNS.items():
+        if any(kw in text for kw in keywords):
+            matched_subtypes.add(subtype_key)
+
+    has_general_house_kw = bool(matched_subtypes) or bool(
+        re.search(r"\b(?:villa|villetta|casa\s+singola|dom|segment|bliźniak)\b", text)
+    )
+    is_apartment_only = (not has_general_house_kw) and bool(
+        re.search(
+            r"\b(?:appartamento|bilocale|trilocale|quadrilocale|monolocale|attico|mansarda|loft|mieszkanie|kawalerka)\b",
+            text,
+        )
+    )
+
+    return {
+        "is_occupied": is_occupied,
+        "is_nuda_proprieta": is_nuda_proprieta,
+        "is_auction": is_auction,
+        "is_needs_renovation": is_needs_renovation,
+        "is_turnkey_new": is_turnkey_new,
+        "is_explicitly_free": is_explicitly_free,
+        "house_subtypes": matched_subtypes,
+        "is_apartment_only": is_apartment_only,
+    }
 
 
 class UserPreferences(BaseModel):
@@ -43,6 +166,13 @@ class UserPreferences(BaseModel):
     has_pets: bool = False
     move_in_date: str = "w najbliższym czasie / il prima possibile"
     schedule_interval_hours: int = 2  # 0 = Manual only, 1, 2, 4, 24 = Daily
+    negotiation_buffer_pct: float = Field(default=0.0, ge=0.0, le=50.0)
+    property_subtypes: List[str] = Field(default_factory=list)
+    condition_filter: str = "any"  # "any", "needs_renovation", "ready"
+    free_only: bool = False
+    exclude_occupied: bool = False
+    exclude_nuda_proprieta: bool = False
+    include_auctions: bool = True
     is_onboarded: bool = True
     onboarding_step: Optional[str] = None
     commute_target_name: Optional[str] = None
@@ -135,6 +265,8 @@ class UserPreferences(BaseModel):
             prop_val = listing.get("property_type")
             lat_val = listing.get("latitude")
             lon_val = listing.get("longitude")
+            title_val = listing.get("title") or ""
+            desc_val = listing.get("description") or ""
             # Fallback defaults for legacy dictionary test payloads
             if deal_val is None:
                 deal_val = "rent"
@@ -151,16 +283,37 @@ class UserPreferences(BaseModel):
             prop_val = getattr(listing, "property_type", None) or "apartment"
             lat_val = getattr(listing, "latitude", None)
             lon_val = getattr(listing, "longitude", None)
+            title_val = getattr(listing, "title", "") or ""
+            desc_val = getattr(listing, "description", "") or ""
 
         # 1. Deal type check
         if self.deal_type and self.deal_type.lower() != "all":
             if not deal_val or str(deal_val).lower() != self.deal_type.lower():
                 return False
 
-        # 2. Property type check
+        # 2. Property type & house subtypes check
+        flags = classify_listing_flags(str(title_val), str(desc_val))
         if self.property_type and self.property_type.lower() != "all":
             if not prop_val or str(prop_val).lower() != self.property_type.lower():
                 return False
+
+        if self.property_type == "house" or self.property_subtypes:
+            if flags["is_apartment_only"]:
+                return False
+            if self.property_subtypes and flags["house_subtypes"]:
+                if flags["house_subtypes"].isdisjoint(set(self.property_subtypes)):
+                    return False
+
+        # 2b. Italian investment / occupancy / auction / condition pre-filters (zero tokens)
+        if (self.exclude_occupied or self.free_only) and flags["is_occupied"]:
+            return False
+        if self.exclude_nuda_proprieta and flags["is_nuda_proprieta"]:
+            return False
+        if (not self.include_auctions) and flags["is_auction"]:
+            return False
+        cond_mode = (self.condition_filter or "any").strip().lower()
+        if cond_mode == "needs_renovation" and flags["is_turnkey_new"]:
+            return False
 
         # 3. Boundary polygon check
         if self.boundary_polygon and len(self.boundary_polygon) >= 3:
@@ -173,7 +326,7 @@ class UserPreferences(BaseModel):
             except Exception:
                 return False
 
-        # 4. Price check (with PLN <-> EUR conversion when comparing cross-currency)
+        # 4. Price check (with PLN <-> EUR conversion + optional negotiation buffer)
         if price is not None:
             pref_curr = str(self.currency or "PLN").upper()
             cmp_price = float(price)
@@ -182,18 +335,32 @@ class UserPreferences(BaseModel):
             elif pref_curr == "EUR" and listing_currency == "PLN":
                 cmp_price = cmp_price / 4.30
             if self.max_price is not None:
-                budget_ceiling = float(self.max_price) if strict else float(self.max_price) * 1.15
+                buf_mult = 1.0 + max(0.0, float(self.negotiation_buffer_pct or 0.0)) / 100.0
+                budget_ceiling = float(self.max_price) * buf_mult if strict else max(float(self.max_price) * 1.15, float(self.max_price) * buf_mult)
                 if cmp_price > budget_ceiling:
                     return False
             if self.min_price is not None and cmp_price < float(self.min_price):
                 return False
 
-        # 5. City check (if specified)
+        # 5. City check (including Veneto / Mestre / Treviso airport corridor)
         if self.city and self.city.lower() != "all":
-            user_city_norm = CITY_SYNONYMS.get(self.city.lower().strip(), self.city.lower().strip())
+            user_city_raw = self.city.lower().strip()
+            user_city_norm = CITY_SYNONYMS.get(user_city_raw, user_city_raw)
             listing_city_raw = str(city_val or "").lower().strip()
             listing_city_norm = CITY_SYNONYMS.get(listing_city_raw, listing_city_raw)
-            if user_city_norm != listing_city_norm and user_city_norm not in listing_city_norm and listing_city_norm not in user_city_norm:
+            if user_city_norm == "treviso_mestre":
+                text_loc = f"{listing_city_raw} {title_val} {desc_val}".lower()
+                in_corridor = listing_city_norm in ("venezia", "treviso_mestre") or any(
+                    tok in text_loc for tok in VENETO_CORRIDOR_TOKENS
+                )
+                if not in_corridor and lat_val is not None and lon_val is not None:
+                    try:
+                        in_corridor = 45.35 <= float(lat_val) <= 45.75 and 12.05 <= float(lon_val) <= 12.45
+                    except (TypeError, ValueError):
+                        in_corridor = False
+                if not in_corridor:
+                    return False
+            elif user_city_norm != listing_city_norm and user_city_norm not in listing_city_norm and listing_city_norm not in user_city_norm:
                 return False
 
         return True
@@ -216,6 +383,54 @@ class UserPreferences(BaseModel):
         if self.max_supermarket_walk_min is not None and float(self.max_supermarket_walk_min) < 900:
             if walk_val is not None and float(walk_val) > float(self.max_supermarket_walk_min):
                 return False
+
+        return True
+
+    def matches_post_ai_filter(self, listing: Any, ai_ctx: Any) -> bool:
+        """
+        Stage 3 Post-AI Filter:
+        Enforces pet policy, renovation condition, occupied/nuda proprieta/auction red flags
+        using Vision/Text AI output + listing text.
+        """
+        title_val = listing.get("title", "") if isinstance(listing, dict) else getattr(listing, "title", "")
+        desc_val = listing.get("description", "") if isinstance(listing, dict) else getattr(listing, "description", "")
+        flags = classify_listing_flags(str(title_val or ""), str(desc_val or ""))
+
+        if ai_ctx is None:
+            cond_mode = (self.condition_filter or "any").strip().lower()
+            if cond_mode == "needs_renovation" and flags["is_turnkey_new"]:
+                return False
+            return True
+
+        # 1. Pet policy
+        if self.pets_required:
+            pet_val = str(getattr(ai_ctx, "pet_policy", "") or "").strip().lower()
+            if pet_val == "forbidden":
+                return False
+
+        # 2. Condition filter (Needs Renovation vs Ready)
+        cond_mode = (self.condition_filter or "any").strip().lower()
+        grade = str(getattr(ai_ctx, "renovation_grade", "") or "").strip().lower()
+        if cond_mode == "needs_renovation":
+            if grade in ("luxury", "modern"):
+                return False
+            if grade == "good" and not flags["is_needs_renovation"]:
+                return False
+        elif cond_mode == "ready":
+            if grade == "needs renovation":
+                return False
+
+        # 3. AI-detected lease/red_flag safety net (Locato, Nuda proprietà, Aste)
+        lease_txt = str(getattr(ai_ctx, "lease_terms", "") or "")
+        red_flags_val = getattr(ai_ctx, "red_flags", None) or []
+        ai_text = f"{lease_txt} {' '.join(str(x) for x in red_flags_val)}".lower()
+        ai_flags = classify_listing_flags("", ai_text)
+        if (self.exclude_occupied or self.free_only) and (flags["is_occupied"] or ai_flags["is_occupied"]):
+            return False
+        if self.exclude_nuda_proprieta and (flags["is_nuda_proprieta"] or ai_flags["is_nuda_proprieta"]):
+            return False
+        if (not self.include_auctions) and (flags["is_auction"] or ai_flags["is_auction"]):
+            return False
 
         return True
 
@@ -314,6 +529,10 @@ class PreferencesManager:
                 prefs.city = str(data["city"]).lower().strip()
             if "country" in data and data["country"] is not None:
                 prefs.country = str(data["country"]).lower().strip()
+            elif prefs.city in ("venezia", "treviso_mestre"):
+                prefs.country = "italy"
+            elif prefs.city == "warsaw":
+                prefs.country = "poland"
             if "deal_type" in data and data["deal_type"] is not None:
                 prefs.deal_type = str(data["deal_type"]).lower().strip()
             if "property_type" in data and data["property_type"] is not None:
@@ -324,12 +543,31 @@ class PreferencesManager:
                 prefs.max_price = float(data["max_price"]) if data["max_price"] is not None else None
             if "currency" in data and data["currency"] is not None:
                 prefs.currency = str(data["currency"]).strip()
+            elif prefs.city in ("venezia", "treviso_mestre"):
+                prefs.currency = "EUR"
+            elif prefs.city == "warsaw":
+                prefs.currency = "PLN"
             if "max_commute_min" in data and data["max_commute_min"] is not None:
                 prefs.max_commute_min = float(data["max_commute_min"])
             if "max_supermarket_walk_min" in data and data["max_supermarket_walk_min"] is not None:
                 prefs.max_supermarket_walk_min = float(data["max_supermarket_walk_min"])
             if "pets_required" in data and data["pets_required"] is not None:
                 prefs.pets_required = bool(data["pets_required"])
+            if "negotiation_buffer_pct" in data and data["negotiation_buffer_pct"] is not None:
+                prefs.negotiation_buffer_pct = max(0.0, min(50.0, float(data["negotiation_buffer_pct"])))
+            if "property_subtypes" in data and isinstance(data["property_subtypes"], list):
+                prefs.property_subtypes = [str(x).strip().lower() for x in data["property_subtypes"] if x]
+            if "condition_filter" in data and data["condition_filter"] is not None:
+                cf = str(data["condition_filter"]).strip().lower()
+                prefs.condition_filter = cf if cf in ("any", "needs_renovation", "ready") else "any"
+            if "free_only" in data and data["free_only"] is not None:
+                prefs.free_only = bool(data["free_only"])
+            if "exclude_occupied" in data and data["exclude_occupied"] is not None:
+                prefs.exclude_occupied = bool(data["exclude_occupied"])
+            if "exclude_nuda_proprieta" in data and data["exclude_nuda_proprieta"] is not None:
+                prefs.exclude_nuda_proprieta = bool(data["exclude_nuda_proprieta"])
+            if "include_auctions" in data and data["include_auctions"] is not None:
+                prefs.include_auctions = bool(data["include_auctions"])
             if "schedule_interval_hours" in data and data["schedule_interval_hours"] is not None:
                 prefs.schedule_interval_hours = int(data["schedule_interval_hours"])
             if "tenant_name" in data and data["tenant_name"] is not None:

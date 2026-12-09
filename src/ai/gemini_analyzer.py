@@ -49,6 +49,15 @@ Your objective is to analyze property listings (text descriptions and photos), e
    - "busta paga a tempo indeterminato" / "garante": Permanent employment contract / guarantor requirement. MUST be flagged if strict.
    - "animali": "ammessi" -> Allowed; "non ammessi" / "no animali" -> Forbidden; "su richiesta" -> Negotiable.
 
+3. ITALY PROPERTY PURCHASES (Vendita / Veneto / Mestre / Treviso):
+   - When deal_type is "buy": Headline price is the PURCHASE PRICE (not monthly rent). Set base_rent = purchase price, admin_fee = 0.0 (unless yearly/monthly spese condominiali are explicitly stated), estimated_utilities = 0.0, true_total_monthly_cost = round(base_rent + admin_fee, 2).
+   - Occupancy & Ownership Flags (CRITICAL — add verbatim markers to red_flags & lease_terms):
+     * "locato" / "a reddito" / "con inquilino" -> red_flag: "Occupied / Tenanted (Locato / A reddito)"
+     * "nuda proprietà" / "usufrutto" -> red_flag: "Bare Ownership Only (Nuda proprietà)"
+     * "asta" / "asta giudiziaria" / "tribunale" / "lotto" -> red_flag: "Judicial Auction (Asta giudiziaria)" and note auction status in lease_terms
+     * "libero subito" / "libero al rogito" -> state "Libero subito / al rogito" clearly in lease_terms
+     * "da ristrutturare" -> evaluate photos carefully into renovation_grade ("Needs Renovation" or "Dated") and note in summary & lease_terms.
+
 ### FINANCIAL EXTRACTION RULES
 - base_rent: Landlord's base monthly rent.
 - admin_fee: Administrative fee (czynsz in Poland, spese condominiali in Italy). If stated as included in base rent, set to 0.0.
@@ -148,12 +157,14 @@ def build_listing_prompt(listing: RentalListing) -> str:
     )
     photo_count = len(listing.photos) if listing.photos else 0
 
-    prompt = f"""Please analyze the following rental listing and photos, and return the structured JSON analysis:
+    prompt = f"""Please analyze the following property listing and photos, and return the structured JSON analysis:
 
 Country: {listing.country}
 City: {listing.city}
+Deal Type: {getattr(listing, 'deal_type', 'rent')}
+Property Type: {getattr(listing, 'property_type', 'apartment')}
 Title: {listing.title}
-Headline Base Rent: {headline_price} {currency}
+Headline Base Price / Rent: {headline_price} {currency}
 Metadata Administrative Fee: {admin_fee_str}
 Floor Area: {listing.area_sqm} m²
 Rooms: {listing.rooms}

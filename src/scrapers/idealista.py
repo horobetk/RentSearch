@@ -32,26 +32,54 @@ class IdealistaScraper(BaseScraper):
         )
         self.search_url = self.build_url(deal_type="rent", property_type="apartment")
 
-    def build_url(self, deal_type: str = "rent", property_type: str = "apartment") -> str:
+    def build_url(
+        self,
+        deal_type: str = "rent",
+        property_type: str = "apartment",
+        location_slug: str = "venezia-venezia",
+        max_price: Optional[float] = None,
+    ) -> str:
         """
-        Builds search URL for Idealista.it parameterized by deal_type and property_type.
-        deal_type: 'rent' (/affitto-case/) vs 'buy' (/vendita-case/)
-        property_type: 'apartment' vs 'house' (/case-indipendenti/)
+        Builds search URL for Idealista.it parameterized by deal_type, property_type,
+        location_slug ('venezia-venezia', 'venezia-provincia', 'treviso-provincia'), and optional max_price.
         """
         deal_part = "vendita-case" if (deal_type or "").lower() == "buy" else "affitto-case"
         prop_suffix = "case-indipendenti/" if (property_type or "").lower() == "house" else ""
-        return f"https://www.idealista.it/{deal_part}/venezia-venezia/{prop_suffix}"
+        price_suffix = f"con-prezzo_{int(max_price)}/" if max_price and max_price > 0 else ""
+        return f"https://www.idealista.it/{deal_part}/{location_slug}/{prop_suffix}{price_suffix}"
 
     def _scrape_live(
         self,
         limit: int = 10,
         deal_type: str = "rent",
         property_type: str = "apartment",
+        city: Optional[str] = None,
+        max_price: Optional[float] = None,
     ) -> List[RentalListing]:
-        """Scrape live listings from Idealista.it."""
-        url = self.build_url(deal_type=deal_type, property_type=property_type)
-        response = self._request(url)
-        return self._parse_html(response.text, limit, deal_type=deal_type, property_type=property_type)
+        """Scrape live listings from Idealista.it (supports Treviso-Mestre airport corridor)."""
+        c_norm = (city or "").strip().lower()
+        if c_norm in ("treviso_mestre", "treviso"):
+            targets = [("venezia-provincia", "Venezia"), ("treviso-provincia", "Treviso")]
+        else:
+            targets = [("venezia-venezia", "Venezia")]
+
+        all_listings: List[RentalListing] = []
+        per_target = max(1, (limit + len(targets) - 1) // len(targets))
+        for slug, fallback_city in targets:
+            if len(all_listings) >= limit:
+                break
+            url = self.build_url(
+                deal_type=deal_type,
+                property_type=property_type,
+                location_slug=slug,
+                max_price=max_price,
+            )
+            response = self._request(url)
+            batch = self._parse_html(
+                response.text, per_target, deal_type=deal_type, property_type=property_type, default_city=fallback_city
+            )
+            all_listings.extend(batch)
+        return all_listings[:limit]
 
     def _parse_html(
         self,
@@ -59,6 +87,7 @@ class IdealistaScraper(BaseScraper):
         limit: int,
         deal_type: str = "rent",
         property_type: str = "apartment",
+        default_city: str = "Venezia",
     ) -> List[RentalListing]:
         """Parse HTML cards from Idealista search results."""
         clean_deal = "buy" if (deal_type or "").lower() == "buy" else "rent"
@@ -111,11 +140,13 @@ class IdealistaScraper(BaseScraper):
                     rooms = int(rooms_match.group(1))
 
                 # Coordinates from district match
-                coords = VENEZIA_DEFAULT_CENTER
+                coords = VENEZIA_MESTRE_COORDS.get(default_city.lower(), VENEZIA_DEFAULT_CENTER)
+                matched_city = default_city
                 card_lower = card_text.lower()
                 for district, dist_coords in VENEZIA_MESTRE_COORDS.items():
                     if district in card_lower:
                         coords = dist_coords
+                        matched_city = district.title()
                         break
 
                 img_elem = card.find("img")
@@ -125,7 +156,7 @@ class IdealistaScraper(BaseScraper):
                     id=f"idealista_{ad_id}",
                     source="idealista",
                     country="Italy",
-                    city="Venezia",
+                    city=matched_city,
                     title=title,
                     url=url,
                     price_pln=None,

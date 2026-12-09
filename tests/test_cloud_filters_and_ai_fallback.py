@@ -293,6 +293,140 @@ class TestCloudFiltersAndAIFallback(unittest.TestCase):
         self.assertIn("5 парков рядом", bot.build_card_caption({"title": "A", "parks_count": 5}))
         self.assertIn("21 парк рядом", bot.build_card_caption({"title": "A", "parks_count": 21}))
 
+        self.assertIn("getAllPreferencesResponse", code_gs)
+        self.assertIn("applyItalyFixerPreset", app_html)
+        self.assertIn("applyVenetoAirportZone", app_html)
+
+    def test_italy_fixer_upper_corridor_buffer_legal_and_post_ai_filters(self) -> None:
+        from src.scrapers.immobiliare import ImmobiliareScraper
+        from src.scrapers.idealista import IdealistaScraper
+        from src.scrapers.subito import SubitoScraper
+
+        prefs = UserPreferences(
+            chat_id="888000111",
+            city="treviso_mestre",
+            country="italy",
+            currency="EUR",
+            deal_type="buy",
+            property_type="house",
+            max_price=100000.0,
+            negotiation_buffer_pct=10.0,
+            property_subtypes=["casa_indipendente", "rustico", "porzione", "terratetto"],
+            condition_filter="needs_renovation",
+            free_only=True,
+            exclude_occupied=True,
+            exclude_nuda_proprieta=True,
+            include_auctions=True,
+        )
+
+        # 1. Accepted: Casa indipendente in Quinto di Treviso at 109,000 EUR (within 10% negotiation buffer), Da ristrutturare, Libero al rogito
+        ok_house = _sample_listing(
+            id="it_ok_1",
+            source="immobiliare",
+            country="Italy",
+            city="Quinto di Treviso",
+            title="Casa indipendente da ristrutturare",
+            url="https://immobiliare.it/1",
+            price_pln=None,
+            price_eur=109000.0,
+            latitude=45.647,
+            longitude=12.164,
+            deal_type="buy",
+            property_type="house",
+            description="Casa indipendente con giardino vicino aeroporto Treviso, libero al rogito, da ristrutturare.",
+        )
+        self.assertTrue(prefs.matches_pre_filter(ok_house, strict=True))
+
+        # 2. Rejected by 10% buffer ceiling (111,000 > 110,000)
+        over_buf = ok_house.model_copy(update={"price_eur": 111000.0})
+        self.assertFalse(prefs.matches_pre_filter(over_buf, strict=True))
+
+        # 3. Accepted corridor towns: Tessera, Favaro Veneto, Mogliano Veneto, Mestre, Treviso
+        for town in ("Tessera", "Favaro Veneto", "Mogliano Veneto", "Mestre", "Treviso"):
+            town_item = ok_house.model_copy(update={"city": town, "price_eur": 98000.0, "title": "Terratetto da ristrutturare"})
+            self.assertTrue(prefs.matches_pre_filter(town_item, strict=True), f"Expected corridor match for {town}")
+
+        # 4. Rejected by Locato / A reddito (occupied) & Nuda proprietà
+        occupied = ok_house.model_copy(update={"description": "Porzione di casa a reddito locato con inquilino fino 2028."})
+        nuda = ok_house.model_copy(update={"title": "Rustico nuda proprietà a Mogliano Veneto"})
+        turnkey = ok_house.model_copy(
+            update={
+                "title": "Porzione di casa nuova costruzione chiavi in mano",
+                "description": "Immobile nuovo chiavi in mano, impianti certificati.",
+            }
+        )
+        apt_only = ok_house.model_copy(
+            update={
+                "title": "Appartamento bilocale da ristrutturare",
+                "description": "Appartamento al secondo piano da ristrutturare.",
+            }
+        )
+        self.assertFalse(prefs.matches_pre_filter(occupied, strict=True))
+        self.assertFalse(prefs.matches_pre_filter(nuda, strict=True))
+        self.assertFalse(prefs.matches_pre_filter(turnkey, strict=True))
+        self.assertFalse(prefs.matches_pre_filter(apt_only, strict=True))
+
+        # 5. Auctions allowed when include_auctions=True, excluded when False
+        auction = ok_house.model_copy(update={"title": "Asta giudiziaria - Casa indipendente da ristrutturare"})
+        self.assertTrue(prefs.matches_pre_filter(auction, strict=True))
+        no_auction_prefs = prefs.model_copy(update={"include_auctions": False})
+        self.assertFalse(no_auction_prefs.matches_pre_filter(auction, strict=True))
+
+        # 6. Post-AI filter rejects Luxury/Modern when needs_renovation requested, keeps Needs Renovation
+        ai_renov = MultimodalAnalysis(
+            base_rent=98000.0,
+            true_total_monthly_cost=98000.0,
+            renovation_grade="Needs Renovation",
+            pet_policy="Unknown",
+            lease_terms="Libero al rogito",
+            red_flags=[],
+            suitability_score=84,
+            summary="Da ristrutturare.",
+        )
+        ai_lux = ai_renov.model_copy(update={"renovation_grade": "Luxury"})
+        self.assertTrue(prefs.matches_post_ai_filter(ok_house, ai_renov))
+        self.assertFalse(prefs.matches_post_ai_filter(ok_house, ai_lux))
+
+        # 7. Italian scraper URL parameterization with Treviso/Veneto + max_price
+        self.assertIn("prezzoMassimo=110000", ImmobiliareScraper().build_url("buy", "house", "treviso-provincia", 110000))
+        self.assertIn("con-prezzo_110000", IdealistaScraper().build_url("buy", "house", "treviso-provincia", 110000))
+        self.assertIn("pe=110000", SubitoScraper().build_url("buy", "house", "treviso", 110000))
+
+    def test_sheets_client_pull_all_preferences_and_payload_fields(self) -> None:
+        client = SheetsClient(webhook_url="https://script.google.com/macros/s/AKfycbTest123456/exec")
+        client._get_with_retries = MagicMock(
+            return_value={
+                "status": "ok",
+                "preferences_list": [
+                    {"chat_id": "741845719", "city": "warsaw", "deal_type": "rent", "is_default": False},
+                    {
+                        "chat_id": "888000111",
+                        "city": "treviso_mestre",
+                        "deal_type": "buy",
+                        "property_type": "house",
+                        "max_price": 100000,
+                        "negotiation_buffer_pct": 10,
+                        "condition_filter": "needs_renovation",
+                        "free_only": True,
+                        "exclude_occupied": True,
+                        "exclude_nuda_proprieta": True,
+                        "include_auctions": True,
+                        "is_default": False,
+                    },
+                ],
+            }
+        )
+        all_p = client.pull_all_preferences()
+        self.assertEqual(len(all_p), 2)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mgr = PreferencesManager(storage_path=os.path.join(tmpdir, "prefs.json"))
+            p2 = mgr.update_from_webapp_payload("888000111", all_p[1])
+            self.assertEqual(p2.country, "italy")
+            self.assertEqual(p2.currency, "EUR")
+            self.assertEqual(p2.negotiation_buffer_pct, 10.0)
+            self.assertTrue(p2.exclude_nuda_proprieta)
+            self.assertEqual(p2.condition_filter, "needs_renovation")
+
 
 if __name__ == "__main__":
     unittest.main()

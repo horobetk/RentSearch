@@ -22,6 +22,23 @@ CITY_SYNONYMS = {
     "mestre": "venezia",
     "venezia (mestre)": "venezia",
     "venezia mestre": "venezia",
+    "treviso": "treviso_mestre",
+    "treviso_mestre": "treviso_mestre",
+    "tessera": "treviso_mestre",
+    "favaro veneto": "treviso_mestre",
+    "favaro-veneto": "treviso_mestre",
+    "quinto di treviso": "treviso_mestre",
+    "mogliano veneto": "treviso_mestre",
+    "preganziol": "treviso_mestre",
+    "marcon": "treviso_mestre",
+    "spinea": "treviso_mestre",
+    "casier": "treviso_mestre",
+    "paese": "treviso_mestre",
+    "campalto": "treviso_mestre",
+    "zelarino": "treviso_mestre",
+    "carpenedo": "treviso_mestre",
+    "chirignago": "treviso_mestre",
+    "quarto d'altino": "treviso_mestre",
 }
 
 # Country synonym mappings to standardize cross-portal variations

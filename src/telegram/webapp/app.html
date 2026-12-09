@@ -642,6 +642,7 @@
       <button class="chip" onclick="setFeedFilter('my_filter', this)">🎯 Мой фильтр</button>
       <button class="chip" onclick="setFeedFilter('warsaw', this)">🇵🇱 Варшава</button>
       <button class="chip" onclick="setFeedFilter('venezia', this)">🇮🇹 Венеция</button>
+      <button class="chip" onclick="setFeedFilter('veneto', this)">✈️ Венето</button>
       <button class="chip" onclick="setFeedFilter('rent', this)">🔑 Аренда</button>
       <button class="chip" onclick="setFeedFilter('buy', this)">💰 Покупка</button>
       <button class="chip" onclick="setFeedFilter('drop', this)">🔥 Скидки</button>
@@ -746,15 +747,19 @@
     <div class="section-card" id="saved-filters-card">
       <div class="section-title">📌 Сохранённые фильтры</div>
       <div id="saved-filters-list" style="font-size:12px;color:var(--muted);">Загрузка фильтров...</div>
+      <div style="margin-top:8px;">
+        <button type="button" class="btn-secondary" style="width:100%;padding:9px 10px;font-size:12px;border-color:rgba(59,130,246,0.45);color:#bfdbfe;" onclick="applyItalyFixerPreset()">⚡ Пресет: Дом под ремонт Местре–Тревизо ≤100k €</button>
+      </div>
     </div>
 
     <div class="section-card">
       <div class="section-title">📍 Город, тип сделки и бюджет</div>
       <div class="field-group">
-        <label class="field-lbl" for="city-select">Город</label>
+        <label class="field-lbl" for="city-select">Город / Регион</label>
         <select id="city-select" onchange="onCityChange()">
           <option value="warsaw" selected>🇵🇱 Варшава (Польша)</option>
           <option value="venezia">🇮🇹 Венеция / Местре (Италия)</option>
+          <option value="treviso_mestre">🇮🇹 Местре / Тревизо / Аэропорты (Венето)</option>
           <option value="all">🌍 Все города</option>
         </select>
       </div>
@@ -786,6 +791,55 @@
           <input type="number" id="max-price" value="5000" step="100">
         </div>
       </div>
+      <div class="field-group">
+        <label class="field-lbl">Буфер на торг к макс. бюджету (например, 100k + 10% = 110k)</label>
+        <div class="pills-group">
+          <input type="radio" name="negbuf" id="nb0" value="0" class="pill-radio" checked><label for="nb0" class="pill-label">Строго (0%)</label>
+          <input type="radio" name="negbuf" id="nb10" value="10" class="pill-radio"><label for="nb10" class="pill-label">+10% торг</label>
+          <input type="radio" name="negbuf" id="nb15" value="15" class="pill-radio"><label for="nb15" class="pill-label">+15% торг</label>
+        </div>
+      </div>
+      <div class="field-group">
+        <label class="field-lbl">Состояние объекта</label>
+        <div class="pills-group">
+          <input type="radio" name="cond" id="condAny" value="any" class="pill-radio" checked><label for="condAny" class="pill-label">Любое</label>
+          <input type="radio" name="cond" id="condRenov" value="needs_renovation" class="pill-radio"><label for="condRenov" class="pill-label">🔨 Под ремонт</label>
+          <input type="radio" name="cond" id="condReady" value="ready" class="pill-radio"><label for="condReady" class="pill-label">✨ Готово</label>
+        </div>
+      </div>
+      <div class="field-group">
+        <label class="field-lbl">Подтипы домов (необязательно)</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;background:var(--bg-color);padding:7px 9px;border-radius:8px;border:1px solid var(--border);cursor:pointer;">
+            <input type="checkbox" name="prop_subtype" value="casa_indipendente"> Casa indipendente
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;background:var(--bg-color);padding:7px 9px;border-radius:8px;border:1px solid var(--border);cursor:pointer;">
+            <input type="checkbox" name="prop_subtype" value="rustico"> Rustico / Casale
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;background:var(--bg-color);padding:7px 9px;border-radius:8px;border:1px solid var(--border);cursor:pointer;">
+            <input type="checkbox" name="prop_subtype" value="porzione"> Porzione di casa
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;background:var(--bg-color);padding:7px 9px;border-radius:8px;border:1px solid var(--border);cursor:pointer;">
+            <input type="checkbox" name="prop_subtype" value="terratetto"> Terratetto
+          </label>
+        </div>
+      </div>
+      <label class="switch-row field-group" for="free-only-switch" style="cursor:pointer;">
+        <span style="font-size:12px;font-weight:600;">🔑 Свободна сразу / к сделке (Libero al rogito)</span>
+        <span class="switch"><input type="checkbox" id="free-only-switch"><span class="slider"></span></span>
+      </label>
+      <label class="switch-row field-group" for="exclude-occupied-switch" style="cursor:pointer;">
+        <span style="font-size:12px;font-weight:600;">🚫 Исключить с арендаторами (Locato / A reddito)</span>
+        <span class="switch"><input type="checkbox" id="exclude-occupied-switch"><span class="slider"></span></span>
+      </label>
+      <label class="switch-row field-group" for="exclude-nuda-switch" style="cursor:pointer;">
+        <span style="font-size:12px;font-weight:600;">🚫 Исключить Nuda proprietà</span>
+        <span class="switch"><input type="checkbox" id="exclude-nuda-switch"><span class="slider"></span></span>
+      </label>
+      <label class="switch-row field-group" for="include-auctions-switch" style="cursor:pointer;">
+        <span style="font-size:12px;font-weight:600;">⚖️ Показывать судебные аукционы (Aste)</span>
+        <span class="switch"><input type="checkbox" id="include-auctions-switch" checked><span class="slider"></span></span>
+      </label>
     </div>
 
     <div class="section-card">
@@ -794,6 +848,7 @@
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <button type="button" class="btn-secondary" id="btn-clear-map" onclick="clearPolygon()">Очистить полигон</button>
         <button type="button" class="btn-secondary" onclick="recenterMap()">Центрировать</button>
+        <button type="button" class="btn-secondary" onclick="applyVenetoAirportZone()">✈️ Местре–Тревизо–Аэропорты</button>
         <span id="polygon-info" style="font-size:12px;color:var(--muted);">Кликните по карте, чтобы добавить точки</span>
       </div>
     </div>
@@ -941,7 +996,15 @@
   }
 
   const API = window.RentSearchAPI;
-  const CITY_COORDS = { warsaw: [52.2297, 21.0122], venezia: [45.4408, 12.3155], all: [50.0, 18.0] };
+  const CITY_COORDS = { warsaw: [52.2297, 21.0122], venezia: [45.4408, 12.3155], treviso_mestre: [45.5750, 12.2450], all: [50.0, 18.0] };
+  const VENETO_AIRPORT_POLYGON = [
+    [45.4850, 12.2100],
+    [45.4950, 12.3450],
+    [45.5750, 12.3200],
+    [45.6800, 12.2750],
+    [45.6700, 12.1550],
+    [45.5550, 12.1650],
+  ];
 
   let allListings = [];
   let filteredListings = [];
@@ -1083,6 +1146,24 @@
     return inside;
   }
 
+  function classifyTextFlags(item) {
+    const txt = `${item.title || ""} ${item.description || ""} ${item.ai_summary || ""} ${item.lease_terms || ""}`.toLowerCase();
+    const negOccupied = /\b(?:non\s+locat|libero\s+da\s+inquilin)/.test(txt);
+    const isOccupied = !negOccupied && /\b(?:locat[oia]|a\s+reddito|con\s+inquilin[oi]|affittat[oia]|occupat[oia]|messo\s+a\s+reddito)\b/.test(txt);
+    const isNuda = /\b(?:nuda\s+propriet[aà]|usufrutt[oi]|usufruttuari[oa])\b/.test(txt);
+    const isAuction = /\b(?:ast[ae]|asta\s+giudiziaria|in\s+asta|tribunale|lotto\s+unico|offerta\s+minima|esecuzione\s+immobiliare)\b/.test(txt);
+    const isNeedsRenov = /\b(?:da\s+ristrutturare|ristrutturare|da\s+riammodernare|da\s+sistemare|da\s+riattare|grezzo)\b/.test(txt);
+    const isTurnkey = !isNeedsRenov && /\b(?:nuova\s+costruzione|appena\s+ristrutturat[oa]|completamente\s+ristrutturat[oa]|chiavi\s+in\s+mano|pari\s+al\s+nuovo)\b/.test(txt);
+    const subtypes = [];
+    if (/(casa\s+indipendente|villa\s+singola|casa\s+singola|villetta\s+indipendente)/.test(txt)) subtypes.push("casa_indipendente");
+    if (/\b(rustico|casale|colonica|cascina)\b/.test(txt)) subtypes.push("rustico");
+    if (/\b(porzione|bifamiliare|trifamiliare)\b/.test(txt)) subtypes.push("porzione");
+    if (/(terratetto|terra-tetto|terra\s+tetto|villetta\s+a\s+schiera|a\s+schiera|cielo-terra|cielo\s+terra)/.test(txt)) subtypes.push("terratetto");
+    const hasHouseKw = subtypes.length > 0 || /\b(villa|villetta|dom|segment)\b/.test(txt);
+    const isAptOnly = !hasHouseKw && /\b(appartamento|bilocale|trilocale|quadrilocale|monolocale|attico|mansarda|loft|mieszkanie|kawalerka)\b/.test(txt);
+    return { isOccupied, isNuda, isAuction, isNeedsRenov, isTurnkey, subtypes, isAptOnly };
+  }
+
   function matchesMyFilter(item) {
     const f = collectFormPayload();
     const city = String(item.city || "").toLowerCase();
@@ -1092,13 +1173,35 @@
     if (f.city && f.city !== "all") {
       const wantCity = f.city.toLowerCase();
       const isWarsaw = wantCity.includes("warsaw") || wantCity.includes("warszawa");
-      const isVenezia = wantCity.includes("venez") || wantCity.includes("mestre");
+      const isVenetoCorridor = wantCity === "treviso_mestre";
+      const isVenezia = !isVenetoCorridor && (wantCity.includes("venez") || wantCity.includes("mestre"));
       if (isWarsaw && !(city.includes("warsaw") || city.includes("warszawa"))) return false;
       if (isVenezia && !(city.includes("venez") || city.includes("mestre"))) return false;
-      if (!isWarsaw && !isVenezia && !city.includes(wantCity)) return false;
+      if (isVenetoCorridor) {
+        const hay = `${city} ${item.title || ""} ${item.description || ""}`.toLowerCase();
+        if (!/(venez|mestre|treviso|tessera|favaro|mogliano|quinto|preganziol|marcon|spinea|casier|marghera)/.test(hay)) return false;
+      }
+      if (!isWarsaw && !isVenezia && !isVenetoCorridor && !city.includes(wantCity)) return false;
     }
     if (f.deal_type && f.deal_type !== "all" && deal !== f.deal_type) return false;
     if (f.property_type && f.property_type !== "all" && prop !== f.property_type) return false;
+
+    const flags = classifyTextFlags(item);
+    if ((f.property_type === "house" || (Array.isArray(f.property_subtypes) && f.property_subtypes.length > 0))) {
+      if (flags.isAptOnly) return false;
+      if (Array.isArray(f.property_subtypes) && f.property_subtypes.length > 0 && flags.subtypes.length > 0) {
+        if (!flags.subtypes.some((st) => f.property_subtypes.includes(st))) return false;
+      }
+    }
+    if ((f.exclude_occupied || f.free_only) && flags.isOccupied) return false;
+    if (f.exclude_nuda_proprieta && flags.isNuda) return false;
+    if (f.include_auctions === false && flags.isAuction) return false;
+    const grade = String(item.renovation_grade || "").toLowerCase();
+    if (f.condition_filter === "needs_renovation") {
+      if (flags.isTurnkey || grade === "luxury" || grade === "modern" || (grade === "good" && !flags.isNeedsRenov)) return false;
+    } else if (f.condition_filter === "ready" && grade === "needs renovation") {
+      return false;
+    }
 
     const PLN_PER_EUR = 4.30;
     const rawPrice = Number(item.effective_price || item.price_pln || item.price_eur || item.true_monthly_cost || 0);
@@ -1109,8 +1212,9 @@
       if (itemCurr === "EUR" && filterCurr === "PLN") price = rawPrice * PLN_PER_EUR;
       else if (itemCurr === "PLN" && filterCurr === "EUR") price = rawPrice / PLN_PER_EUR;
     }
+    const maxWithBuf = f.max_price != null ? f.max_price * (1 + Number(f.negotiation_buffer_pct || 0) / 100) : null;
     if (f.min_price != null && price > 0 && price < f.min_price) return false;
-    if (f.max_price != null && price > 0 && price > f.max_price) return false;
+    if (maxWithBuf != null && price > 0 && price > maxWithBuf) return false;
 
     if (f.max_commute_min && f.max_commute_min < 900 && item.center_duration_min != null && Number(item.center_duration_min) > f.max_commute_min) {
       return false;
@@ -1139,6 +1243,7 @@
       if (activeFeedFilter === "my_filter") return matchesMyFilter(item);
       if (activeFeedFilter === "warsaw") return city.includes("warsaw") || city.includes("warszawa");
       if (activeFeedFilter === "venezia") return city.includes("venez") || city.includes("mestre");
+      if (activeFeedFilter === "veneto") return /(venez|mestre|treviso|tessera|favaro|mogliano|quinto)/.test(city) || String(item.country || "").toLowerCase().includes("ital");
       if (activeFeedFilter === "rent") return deal === "rent";
       if (activeFeedFilter === "buy") return deal === "buy";
       if (activeFeedFilter === "drop") return Number(item.price_drop || 0) > 0;
@@ -1331,7 +1436,11 @@
     document.getElementById("tag-pets").textContent = `🐾 ${item.pet_policy || "Unknown"}`;
     const hazards = item.hazard_flags && item.hazard_flags !== "None" && item.hazard_flags !== "Not Evaluated" ? `⚠️ ${item.hazard_flags}` : `🌿 Парков: ${item.parks_count || 0}`;
     document.getElementById("tag-hazards").textContent = hazards;
-    document.getElementById("tag-flags").textContent = `${(item.deal_type || "rent").toUpperCase()} / ${item.property_type || "apartment"}`;
+    const itemFlags = classifyTextFlags(item);
+    const extraTags = [];
+    if (itemFlags.isAuction) extraTags.push("⚖️ Asta");
+    if (itemFlags.isNeedsRenov) extraTags.push("🔨 Под ремонт");
+    document.getElementById("tag-flags").textContent = `${(item.deal_type || "rent").toUpperCase()} / ${item.property_type || "apartment"}` + (extraTags.length ? ` • ${extraTags.join(" ")}` : "");
     document.getElementById("ai-summary").textContent = item.ai_summary || item.description || "";
 
     const score = Number(item.suitability_score || 0);
@@ -1734,13 +1843,53 @@
   function recenterMap() {
     if (!map) return;
     const city = document.getElementById("city-select").value || "warsaw";
-    map.setView(CITY_COORDS[city] || CITY_COORDS.warsaw, city === "all" ? 6 : 12);
+    const zoom = city === "all" ? 6 : (city === "treviso_mestre" ? 11 : 12);
+    map.setView(CITY_COORDS[city] || CITY_COORDS.warsaw, zoom);
+  }
+
+  function applyVenetoAirportZone() {
+    initMap();
+    clearPolygon();
+    VENETO_AIRPORT_POLYGON.forEach((pt) => addVertex(pt[0], pt[1]));
+    if (polygonLayer && map) {
+      try { map.fitBounds(polygonLayer.getBounds(), { padding: [20, 20], maxZoom: 12 }); } catch (_) {}
+    }
+    showToast("✈️ Зона Местре–Тревизо–Аэропорты отмечена на карте!");
+  }
+
+  function applyItalyFixerPreset() {
+    const preset = {
+      city: "treviso_mestre",
+      country: "italy",
+      currency: "EUR",
+      deal_type: "buy",
+      property_type: "house",
+      min_price: null,
+      max_price: 100000,
+      negotiation_buffer_pct: 10,
+      property_subtypes: ["casa_indipendente", "rustico", "porzione", "terratetto"],
+      condition_filter: "needs_renovation",
+      free_only: true,
+      exclude_occupied: true,
+      exclude_nuda_proprieta: true,
+      include_auctions: true,
+      max_commute_min: 35,
+      max_supermarket_walk_min: 999,
+      pets_required: false,
+      schedule_interval_hours: 2,
+      tenant_name: document.getElementById("tenant-name").value.trim() || "Kirill",
+      people_count: parseInt(document.getElementById("people-count").value, 10) || 1,
+      boundary_polygon: VENETO_AIRPORT_POLYGON,
+    };
+    document.getElementById("filter-name").value = "Венето: дом под ремонт ≤100k € (+торг 110k)";
+    applyPreferencesToForm(preset);
+    showToast("⚡ Пресет Венето заполнен! Нажмите «💾 Сохранить настройки».");
   }
 
   function initMap() {
     if (typeof L === "undefined" || map) return;
     const city = document.getElementById("city-select").value || "warsaw";
-    map = L.map("map").setView(CITY_COORDS[city] || CITY_COORDS.warsaw, city === "all" ? 6 : 12);
+    map = L.map("map").setView(CITY_COORDS[city] || CITY_COORDS.warsaw, city === "all" ? 6 : (city === "treviso_mestre" ? 11 : 12));
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
       maxZoom: 19,
       attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), TomTom'
@@ -1756,7 +1905,8 @@
 
   function onCityChange() {
     const city = document.getElementById("city-select").value;
-    const curr = city === "venezia" ? "EUR" : "PLN";
+    const isItaly = city === "venezia" || city === "treviso_mestre";
+    const curr = isItaly ? "EUR" : "PLN";
     document.getElementById("curr-label-1").textContent = curr;
     document.getElementById("curr-label-2").textContent = curr;
     recenterMap();
@@ -1764,10 +1914,10 @@
 
   function buildPresetLabel(p) {
     if (p.label && p.label.trim()) return p.label.trim();
-    const cityNames = { warsaw: "🇵🇱 Варшава", venezia: "🇮🇹 Венеция", all: "🌍 Все города" };
+    const cityNames = { warsaw: "🇵🇱 Варшава", venezia: "🇮🇹 Венеция", treviso_mestre: "✈️ Венето (Местре–Тревизо)", all: "🌍 Все города" };
     const dealNames = { rent: "Аренда", buy: "Покупка", all: "Любая сделка" };
     const propNames = { apartment: "Квартира", house: "Дом", all: "Любое жильё" };
-    const curr = p.currency || (p.city === "venezia" ? "EUR" : "PLN");
+    const curr = p.currency || ((p.city === "venezia" || p.city === "treviso_mestre") ? "EUR" : "PLN");
     const budget = (p.min_price || p.max_price)
       ? ` • ${p.min_price || 0}–${p.max_price || "∞"} ${curr}`
       : "";
@@ -1787,12 +1937,18 @@
     container.innerHTML = savedFilters.map((f) => {
       const fid = API.escapeHtml(f.id || "").replace(/'/g, "&#39;");
       const isAct = f.id && f.id === activePresetId;
-      const curr = f.currency || (f.city === "venezia" ? "EUR" : "PLN");
+      const curr = f.currency || ((f.city === "venezia" || f.city === "treviso_mestre") ? "EUR" : "PLN");
       const budgetTxt = (f.min_price || f.max_price) ? `💰 ${f.min_price || 0}–${f.max_price || "∞"} ${curr}` : "";
       const polyTxt = Array.isArray(f.boundary_polygon) && f.boundary_polygon.length >= 3 ? `🗺️ Полигон (${f.boundary_polygon.length} т.)` : "";
       const details = [
         f.label && f.label.trim() ? budgetTxt : "",
         f.label && f.label.trim() ? polyTxt : "",
+        f.negotiation_buffer_pct ? `+${f.negotiation_buffer_pct}% торг` : "",
+        f.condition_filter === "needs_renovation" ? "🔨 Под ремонт" : "",
+        f.free_only ? "🔑 Libero" : "",
+        f.exclude_occupied ? "🚫 Не Locato" : "",
+        f.exclude_nuda_proprieta ? "🚫 Не Nuda" : "",
+        f.include_auctions === false ? "🚫 Без Aste" : "",
         f.pets_required ? "🐾 Можно с животными" : "",
         f.max_commute_min && f.max_commute_min < 900 ? `🚗 ≤ ${f.max_commute_min} мин` : "",
         f.max_supermarket_walk_min && f.max_supermarket_walk_min < 900 ? `🛒 ≤ ${f.max_supermarket_walk_min} мин` : ""
@@ -1812,16 +1968,25 @@
 
   function collectFormPayload() {
     const city = document.getElementById("city-select").value;
+    const isItaly = city === "venezia" || city === "treviso_mestre";
     const minVal = parseFloat(document.getElementById("min-price").value);
     const maxVal = parseFloat(document.getElementById("max-price").value);
+    const subtypes = Array.from(document.querySelectorAll('input[name="prop_subtype"]:checked')).map((el) => el.value);
     return {
       city,
       deal_type: document.getElementById("deal-type-select").value,
       property_type: document.getElementById("property-type-select").value,
-      country: city === "venezia" ? "italy" : "poland",
-      currency: city === "venezia" ? "EUR" : "PLN",
+      country: isItaly ? "italy" : "poland",
+      currency: isItaly ? "EUR" : "PLN",
       min_price: Number.isFinite(minVal) ? minVal : null,
       max_price: Number.isFinite(maxVal) ? maxVal : null,
+      negotiation_buffer_pct: parseFloat(document.querySelector('input[name="negbuf"]:checked')?.value || 0),
+      condition_filter: document.querySelector('input[name="cond"]:checked')?.value || "any",
+      property_subtypes: subtypes,
+      free_only: document.getElementById("free-only-switch").checked,
+      exclude_occupied: document.getElementById("exclude-occupied-switch").checked,
+      exclude_nuda_proprieta: document.getElementById("exclude-nuda-switch").checked,
+      include_auctions: document.getElementById("include-auctions-switch").checked,
       max_commute_min: parseFloat(document.querySelector('input[name="commute"]:checked')?.value || 30),
       max_supermarket_walk_min: parseFloat(document.querySelector('input[name="market"]:checked')?.value || 10),
       pets_required: document.getElementById("pets-switch").checked,
@@ -1839,6 +2004,20 @@
     if (prefs.property_type) document.getElementById("property-type-select").value = prefs.property_type;
     document.getElementById("min-price").value = prefs.min_price != null ? prefs.min_price : "";
     document.getElementById("max-price").value = prefs.max_price != null ? prefs.max_price : "";
+    const nbVal = prefs.negotiation_buffer_pct != null ? Number(prefs.negotiation_buffer_pct) : 0;
+    const nbEl = document.querySelector(`input[name="negbuf"][value="${nbVal}"]`) || document.getElementById("nb0");
+    if (nbEl) nbEl.checked = true;
+    const cfVal = prefs.condition_filter || "any";
+    const cfEl = document.querySelector(`input[name="cond"][value="${cfVal}"]`) || document.getElementById("condAny");
+    if (cfEl) cfEl.checked = true;
+    const stList = Array.isArray(prefs.property_subtypes) ? prefs.property_subtypes : [];
+    document.querySelectorAll('input[name="prop_subtype"]').forEach((cb) => {
+      cb.checked = stList.includes(cb.value);
+    });
+    document.getElementById("free-only-switch").checked = Boolean(prefs.free_only);
+    document.getElementById("exclude-occupied-switch").checked = Boolean(prefs.exclude_occupied);
+    document.getElementById("exclude-nuda-switch").checked = Boolean(prefs.exclude_nuda_proprieta);
+    document.getElementById("include-auctions-switch").checked = prefs.include_auctions !== undefined ? Boolean(prefs.include_auctions) : true;
     if (prefs.max_commute_min != null) {
       const c = document.querySelector(`input[name="commute"][value="${prefs.max_commute_min}"]`);
       if (c) c.checked = true;
@@ -1933,6 +2112,13 @@
       currency: "PLN",
       min_price: null,
       max_price: null,
+      negotiation_buffer_pct: 0,
+      condition_filter: "any",
+      property_subtypes: [],
+      free_only: false,
+      exclude_occupied: false,
+      exclude_nuda_proprieta: false,
+      include_auctions: true,
       max_commute_min: 999,
       max_supermarket_walk_min: 999,
       pets_required: false,

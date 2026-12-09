@@ -249,10 +249,11 @@ class BaseScraper(ABC):
         limit: int = 20,
         deal_type: str = "rent",
         property_type: str = "apartment",
+        max_price: Optional[float] = None,
     ) -> List[RentalListing]:
         """
         Public template method: attempts live scrape, falls back gracefully on block or failure.
-        Supports deal_type ('rent', 'buy', 'all') and property_type ('apartment', 'house', 'all').
+        Supports deal_type ('rent', 'buy', 'all'), property_type ('apartment', 'house', 'all'), and optional max_price.
         """
         if isinstance(city, int):
             limit = city
@@ -272,14 +273,16 @@ class BaseScraper(ABC):
                     sig = inspect.signature(self._scrape_live)
                     params = sig.parameters
                     has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
-                    if has_varkw or ("deal_type" in params and "property_type" in params):
-                        batch = self._scrape_live(
-                            limit=sub_limit,
-                            deal_type=dt,
-                            property_type=pt,
-                        )
-                    else:
-                        batch = self._scrape_live(limit=sub_limit)
+                    call_kwargs: Dict[str, Any] = {"limit": sub_limit}
+                    if has_varkw or "deal_type" in params:
+                        call_kwargs["deal_type"] = dt
+                    if has_varkw or "property_type" in params:
+                        call_kwargs["property_type"] = pt
+                    if has_varkw or "city" in params:
+                        call_kwargs["city"] = target_city
+                    if (has_varkw or "max_price" in params) and max_price is not None:
+                        call_kwargs["max_price"] = max_price
+                    batch = self._scrape_live(**call_kwargs)
 
                     if not batch:
                         if self.fallback_enabled:

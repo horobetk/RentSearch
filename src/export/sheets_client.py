@@ -458,6 +458,30 @@ class SheetsClient:
             logger.warning("Failed pulling preferences from Google Sheets for chat %s: %s", cid, exc)
             return None
 
+    def pull_all_preferences(self) -> List[Dict[str, Any]]:
+        """
+        Pulls all active users' saved preferences from Google Apps Script (?action=get_all_preferences)
+        so the scheduled cloud pipeline scrapes & filters for every authorized user.
+        """
+        if not self.is_configured() or not self.is_valid_url():
+            return []
+        try:
+            res = self._get_with_retries(params={"action": "get_all_preferences"})
+            if (
+                isinstance(res, dict)
+                and res.get("status") == "ok"
+                and isinstance(res.get("preferences_list"), list)
+            ):
+                return [
+                    dict(item)
+                    for item in res["preferences_list"]
+                    if isinstance(item, dict) and not item.get("is_default") and item.get("chat_id")
+                ]
+            return []
+        except Exception as exc:
+            logger.warning("Failed pulling all user preferences from Google Sheets: %s", exc)
+            return []
+
     def sync_from_db(self, db: Any) -> int:
         """Syncs all users from local DB to Google Sheets 'Users & Access' tab."""
         if db is None:

@@ -260,6 +260,7 @@
       <select id="city-select" onchange="updateCurrency()">
         <option value="warsaw" selected>🇵🇱 Варшава (Польша)</option>
         <option value="venezia">🇮🇹 Венеция / Местре (Италия)</option>
+        <option value="treviso_mestre">🇮🇹 Местре / Тревизо / Аэропорты (Венето)</option>
         <option value="all">🌍 Все города (Польша + Италия)</option>
       </select>
     </div>
@@ -411,6 +412,7 @@
   const CITY_COORDS = {
     warsaw: [52.2297, 21.0122],
     venezia: [45.4408, 12.3155],
+    treviso_mestre: [45.5750, 12.2450],
     all: [50.0, 18.0]
   };
 
@@ -529,7 +531,8 @@
 
   function updateCurrency() {
     const city = document.getElementById("city-select").value;
-    const curr = (city === "venezia") ? "EUR" : "PLN";
+    const isItaly = city === "venezia" || city === "treviso_mestre";
+    const curr = isItaly ? "EUR" : "PLN";
     document.getElementById("curr-label-1").textContent = curr;
     document.getElementById("curr-label-2").textContent = curr;
     
@@ -543,7 +546,7 @@
 
     if (map && polygonPoints.length === 0) {
       const center = CITY_COORDS[city] || CITY_COORDS.warsaw;
-      const zoom = (city === "all") ? 6 : 12;
+      const zoom = (city === "all") ? 6 : (city === "treviso_mestre" ? 11 : 12);
       map.setView(center, zoom);
     }
   }
@@ -619,9 +622,9 @@
   }
 
   // Auto-populate from URL query params if present
+  const initialPrefs = {};
   try {
     const params = new URLSearchParams(window.location.search);
-    const initialPrefs = {};
     if (params.has("city")) initialPrefs.city = params.get("city");
     if (params.has("deal_type")) initialPrefs.deal_type = params.get("deal_type");
     if (params.has("property_type")) initialPrefs.property_type = params.get("property_type");
@@ -641,6 +644,10 @@
         console.warn("Could not parse boundary_polygon parameter:", e);
       }
     }
+  } catch (e) {
+    console.warn("Error parsing initial query params:", e);
+  }
+
   function showToast(msg, isError) {
     const el = document.getElementById("settings-toast");
     if (!el) return;
@@ -704,8 +711,8 @@
       city: city,
       deal_type: dealType,
       property_type: propertyType,
-      country: (city === "venezia") ? "italy" : "poland",
-      currency: (city === "venezia") ? "EUR" : "PLN",
+      country: (city === "venezia" || city === "treviso_mestre") ? "italy" : "poland",
+      currency: (city === "venezia" || city === "treviso_mestre") ? "EUR" : "PLN",
       boundary_polygon: boundaryPolygon,
       min_price: minPrice,
       max_price: maxPrice,

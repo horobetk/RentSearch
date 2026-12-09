@@ -56,6 +56,9 @@ function doPost(e) {
     if (action === "save_preferences" || action === "save_settings") {
       return handleSavePreferences(payload);
     }
+    if (action === "get_all_preferences") {
+      return getAllPreferencesResponse();
+    }
     if (action === "set_decision") {
       return handleSetDecision(payload);
     }
@@ -167,6 +170,9 @@ function doGet(e) {
     if (action === "get_preferences") {
       return getPreferencesResponse(e.parameter && e.parameter.chat_id);
     }
+    if (action === "get_all_preferences") {
+      return getAllPreferencesResponse();
+    }
     if (action === "get_wishlist") {
       return getWishlistResponse(e.parameter && e.parameter.chat_id);
     }
@@ -202,7 +208,10 @@ function resolveTargetTab(item, defaultTab) {
     return "Poland (Warszawa)";
   }
   if (country.includes("italy") || country.includes("italia") || country === "it" ||
-      city.includes("venezia") || city.includes("mestre") || city.includes("venice")) {
+      city.includes("venezia") || city.includes("mestre") || city.includes("venice") ||
+      city.includes("treviso") || city.includes("tessera") || city.includes("favaro") ||
+      city.includes("mogliano") || city.includes("quinto") || city.includes("preganziol") ||
+      city.includes("marcon") || city.includes("spinea") || city.includes("casier")) {
     return "Italy (Venezia)";
   }
   return defaultTab || "Poland (Warszawa)";
@@ -1239,7 +1248,7 @@ function collectListingsFromSheets(params, includeArchived) {
 
   tabNames.forEach(tabName => {
     if (cityFilter === "warsaw" && tabName.indexOf("Poland") === -1) return;
-    if (cityFilter === "venezia" && tabName.indexOf("Italy") === -1) return;
+    if ((cityFilter === "venezia" || cityFilter === "treviso_mestre") && tabName.indexOf("Italy") === -1) return;
     const sheet = ss.getSheetByName(tabName);
     if (!sheet || sheet.getLastRow() <= 1) return;
     const numRows = sheet.getLastRow() - 1;
@@ -1367,6 +1376,38 @@ function getPreferencesResponse(chatId) {
     status: "ok",
     preferences: { chat_id: cid, city: "warsaw", deal_type: "rent", property_type: "apartment", max_price: 5000, currency: "PLN", is_default: true }
   });
+}
+
+function getAllPreferencesResponse() {
+  const cfg = getBotConfig();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const statusMap = {};
+  const uSheet = ss.getSheetByName("Users & Access");
+  if (uSheet && uSheet.getLastRow() > 1) {
+    const uRows = uSheet.getRange(2, 1, uSheet.getLastRow() - 1, 5).getValues();
+    uRows.forEach(r => {
+      const uid = String(r[0] || "").trim();
+      if (uid) statusMap[uid] = String(r[4] || "pending").trim().toLowerCase();
+    });
+  }
+  const sheet = ss.getSheetByName("User Preferences");
+  const list = [];
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+    rows.forEach(r => {
+      const cid = String(r[0] || "").trim();
+      if (!cid) return;
+      const st = statusMap[cid] || (cid === cfg.adminId ? "active" : "pending");
+      if (st !== "active" && cid !== cfg.adminId) return;
+      try {
+        const parsed = JSON.parse(String(r[1] || "{}"));
+        parsed.chat_id = cid;
+        parsed.is_default = false;
+        list.push(parsed);
+      } catch (_) {}
+    });
+  }
+  return jsonResponse({ status: "ok", count: list.length, preferences_list: list });
 }
 
 function saveDecisionRecord(chatId, listingId, state) {

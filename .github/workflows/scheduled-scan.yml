@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       city:
-        description: "Target city (warsaw, venezia, all)"
+        description: "Target city (warsaw, venezia, treviso_mestre, all)"
         required: false
         default: "all"
       limit:

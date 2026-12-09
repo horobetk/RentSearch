@@ -38,29 +38,58 @@ class SubitoScraper(BaseScraper):
         )
         self.search_url = self.build_url(deal_type="rent", property_type="apartment")
 
-    def build_url(self, deal_type: str = "rent", property_type: str = "apartment") -> str:
+    def build_url(
+        self,
+        deal_type: str = "rent",
+        property_type: str = "apartment",
+        location_path: str = "venezia/venezia",
+        max_price: Optional[float] = None,
+    ) -> str:
         """
-        Builds search URL for Subito.it parameterized by deal_type and property_type.
-        deal_type: 'rent' (/affitto/) vs 'buy' (/vendita/)
-        property_type: 'apartment' (/appartamenti/) vs 'house' (/case/)
+        Builds search URL for Subito.it parameterized by deal_type, property_type,
+        location_path ('venezia/venezia', 'venezia', 'treviso'), and optional max_price.
         """
         deal_part = "vendita" if (deal_type or "").lower() == "buy" else "affitto"
         prop_part = "case" if (property_type or "").lower() == "house" else "appartamenti"
-        return f"https://www.subito.it/annunci-veneto/{deal_part}/{prop_part}/venezia/venezia/"
+        price_q = f"?pe={int(max_price)}" if max_price and max_price > 0 else ""
+        return f"https://www.subito.it/annunci-veneto/{deal_part}/{prop_part}/{location_path}/{price_q}"
 
     def _scrape_live(
         self,
         limit: int = 10,
         deal_type: str = "rent",
         property_type: str = "apartment",
+        city: Optional[str] = None,
+        max_price: Optional[float] = None,
     ) -> List[RentalListing]:
-        """Scrape live listings from Subito.it with Next.js state parser and HTML fallback."""
-        url = self.build_url(deal_type=deal_type, property_type=property_type)
-        response = self._request(url)
-        listings = self._parse_next_data(response.text, limit, deal_type=deal_type, property_type=property_type)
-        if not listings:
-            listings = self._parse_html(response.text, limit, deal_type=deal_type, property_type=property_type)
-        return listings
+        """Scrape live listings from Subito.it (supports Treviso-Mestre airport corridor)."""
+        c_norm = (city or "").strip().lower()
+        if c_norm in ("treviso_mestre", "treviso"):
+            targets = [("venezia", "Venezia"), ("treviso", "Treviso")]
+        else:
+            targets = [("venezia/venezia", "Venezia")]
+
+        all_listings: List[RentalListing] = []
+        per_target = max(1, (limit + len(targets) - 1) // len(targets))
+        for loc_path, fallback_city in targets:
+            if len(all_listings) >= limit:
+                break
+            url = self.build_url(
+                deal_type=deal_type,
+                property_type=property_type,
+                location_path=loc_path,
+                max_price=max_price,
+            )
+            response = self._request(url)
+            batch = self._parse_next_data(
+                response.text, per_target, deal_type=deal_type, property_type=property_type, default_city=fallback_city
+            )
+            if not batch:
+                batch = self._parse_html(
+                    response.text, per_target, deal_type=deal_type, property_type=property_type, default_city=fallback_city
+                )
+            all_listings.extend(batch)
+        return all_listings[:limit]
 
     def _parse_next_data(
         self,
@@ -68,6 +97,7 @@ class SubitoScraper(BaseScraper):
         limit: int,
         deal_type: str = "rent",
         property_type: str = "apartment",
+        default_city: str = "Venezia",
     ) -> List[RentalListing]:
         """Extract listings from __NEXT_DATA__ JSON script tag."""
         clean_deal = "buy" if (deal_type or "").lower() == "buy" else "rent"
@@ -179,12 +209,14 @@ class SubitoScraper(BaseScraper):
                         else:
                             photos.append(str(cdn))
 
-                town_display = geo.get("town", {}).get("value", "Venezia")
+                town_display = geo.get("town", {}).get("value", default_city) or default_city
+                body_text = str(item.get("body") or "").strip()
+                desc_str = f"{title}. {town_display}" + (f". {body_text[:1400]}" if body_text else "")
                 listing = RentalListing(
                     id=f"subito_{ad_id}",
                     source="subito",
                     country="Italy",
-                    city="Venezia",
+                    city=default_city,
                     title=title,
                     url=url,
                     price_pln=None,
@@ -194,7 +226,7 @@ class SubitoScraper(BaseScraper):
                     rooms=rooms,
                     latitude=coords[0],
                     longitude=coords[1],
-                    description=f"{title}. {town_display}",
+                    description=desc_str,
                     photos=photos,
                     deal_type=clean_deal,
                     property_type=clean_prop,
@@ -211,6 +243,7 @@ class SubitoScraper(BaseScraper):
         limit: int,
         deal_type: str = "rent",
         property_type: str = "apartment",
+        default_city: str = "Venezia",
     ) -> List[RentalListing]:
         """Parse HTML cards from Subito search results (fallback parser)."""
         clean_deal = "buy" if (deal_type or "").lower() == "buy" else "rent"
@@ -262,11 +295,13 @@ class SubitoScraper(BaseScraper):
                 if rooms_match:
                     rooms = int(rooms_match.group(1))
 
-                coords = VENEZIA_DEFAULT_CENTER
+                coords = VENEZIA_MESTRE_COORDS.get(default_city.lower(), VENEZIA_DEFAULT_CENTER)
+                matched_city = default_city
                 card_lower = card_text.lower()
                 for district, dist_coords in VENEZIA_MESTRE_COORDS.items():
                     if district in card_lower:
                         coords = dist_coords
+                        matched_city = district.title()
                         break
 
                 img_elem = card.find("img")
@@ -276,7 +311,7 @@ class SubitoScraper(BaseScraper):
                     id=f"subito_{ad_id}",
                     source="subito",
                     country="Italy",
-                    city="Venezia",
+                    city=matched_city,
                     title=title,
                     url=url,
                     price_pln=None,
