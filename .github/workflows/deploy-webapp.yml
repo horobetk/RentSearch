@@ -1,0 +1,56 @@
+name: Deploy Telegram MiniApp to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/telegram/webapp/**"
+      - ".github/workflows/deploy-webapp.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v4
+
+      - name: Configure Cloud API URL
+        env:
+          GOOGLE_SHEETS_WEBHOOK_URL: ${{ secrets.GOOGLE_SHEETS_WEBHOOK_URL }}
+        run: |
+          python3 -c '
+          import json, os, pathlib
+          url = os.environ.get("GOOGLE_SHEETS_WEBHOOK_URL", "").strip()
+          p = pathlib.Path("src/telegram/webapp/cloud-config.js")
+          if url:
+              p.write_text(f"window.RENTSEARCH_API_URL = {json.dumps(url)};\n", encoding="utf-8")
+              print("Configured RENTSEARCH_API_URL in cloud-config.js")
+          else:
+              print("GOOGLE_SHEETS_WEBHOOK_URL secret is empty; leaving cloud-config.js unset")
+          '
+
+      - name: Upload MiniApp static assets
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "src/telegram/webapp"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

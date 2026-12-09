@@ -1,0 +1,194 @@
+"""
+Production Gemini API Client wrapper for Google GenAI SDK v3.0.0.
+Features:
+- Fast SSL cert caching for Windows Google Drive mounts
+- Secure API key validation & masked logging
+- Thread-safe 14 RPM rate limiter integration
+- Dynamic model fallback cascade: gemini-3.5-flash -> gemini-3.8-flash -> gemini-3.1-flash-lite
+- Native Pydantic v2 structured response extraction
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import tempfile
+from typing import Any, List, Optional, Type, TypeVar
+
+import certifi
+import dotenv
+from pydantic import BaseModel
+
+try:
+    from google import genai
+    from google.genai import errors, types
+except ImportError:
+    genai = None  # type: ignore
+    errors = None  # type: ignore
+    types = None  # type: ignore
+
+from src.ai.rate_limiter import RateLimiter
+
+logger = logging.getLogger("rentsearch.ai.gemini_client")
+
+T = TypeVar("T", bound=BaseModel)
+
+DEFAULT_MODEL_CASCADE = [
+    "gemini-3.5-flash",
+    "gemini-3.8-flash",
+    "gemini-3.1-flash-lite",
+]
+
+PLACEHOLDER_KEYS = {
+    "",
+    "your_gemini_api_key_here",
+    "none",
+    "todo",
+    "replace_me",
+}
+
+
+def _ensure_fast_ssl_cert() -> None:
+    """
+    Workaround for Google Drive virtual filesystem latency on Windows.
+    Copies certifi cacert.pem to local SSD temp directory if not already cached,
+    preventing OpenSSL byte-by-byte seek stalls across virtual cloud drives.
+    """
+    tmp_cert = os.path.join(tempfile.gettempdir(), "cacert_fast.pem")
+    try:
+        cert_src = certifi.where()
+        if not os.path.exists(tmp_cert) or os.path.getsize(tmp_cert) == 0:
+            shutil.copyfile(cert_src, tmp_cert)
+        os.environ["SSL_CERT_FILE"] = tmp_cert
+    except Exception as exc:
+        logger.debug(f"Could not cache SSL cert locally: {exc}")
+
+
+class GeminiClient:
+    """
+    Thin, robust wrapper around google.genai.Client with rate limiting,
+    error classification, and automated model fallback.
+    """
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model: Optional[str] = None,
+        rate_limiter: Optional[RateLimiter] = None,
+    ) -> None:
+        dotenv.load_dotenv()
+        _ensure_fast_ssl_cert()
+
+        raw_key = api_key if api_key is not None else os.getenv("GEMINI_API_KEY", "")
+        self.api_key = raw_key.strip()
+        self.rate_limiter = rate_limiter or RateLimiter()
+
+        primary_model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+        # Build model cascade with primary first, avoiding duplicates
+        self.model_cascade: List[str] = [primary_model] + [
+            m for m in DEFAULT_MODEL_CASCADE if m != primary_model
+        ]
+
+        self._client: Optional[Any] = None
+        if self.is_available():
+            if genai is None:
+                logger.warning("google.genai SDK is not installed. Live AI calls will not be available.")
+                self._client = None
+            else:
+                try:
+                    self._client = genai.Client(api_key=self.api_key)
+                    masked_key = (
+                        f"{self.api_key[:4]}...{self.api_key[-4:]}"
+                        if len(self.api_key) > 8
+                        else "***"
+                    )
+                    logger.info(
+                        f"GeminiClient initialized successfully with key {masked_key} "
+                        f"(primary: {self.model_cascade[0]})."
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        f"Failed to initialize genai.Client: {exc}. Falling back to offline mock."
+                    )
+                    self._client = None
+        else:
+            logger.info("GEMINI_API_KEY is not configured or is a placeholder. Live AI calls will not be available.")
+
+    def is_available(self) -> bool:
+        """Returns True if a valid-looking API key is present."""
+        return bool(self.api_key and self.api_key.lower() not in PLACEHOLDER_KEYS)
+
+    def generate_structured(
+        self,
+        contents: Any,
+        response_schema: Type[T],
+        temperature: float = 0.2,
+        system_instruction: Optional[str] = None,
+    ) -> Optional[T]:
+        """
+        Calls Gemini API with native Pydantic schema enforcement and rate limiter pacing.
+        Cascades through available models if 404/503 occurs.
+        Returns parsed Pydantic model instance or raises RuntimeError.
+        """
+        if not self.is_available() or self._client is None:
+            raise RuntimeError(
+                "GeminiClient is not available. Please configure GEMINI_API_KEY or use MockAIAnalyzer."
+            )
+
+        if types is None:
+            raise RuntimeError("google.genai.types is not available.")
+
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=response_schema,
+            temperature=temperature,
+            system_instruction=system_instruction,
+        )
+
+        last_error = None
+        for model_name in self.model_cascade:
+            try:
+                def _call():
+                    return self._client.models.generate_content(
+                        model=model_name,
+                        contents=contents,
+                        config=config,
+                    )
+
+                response = self.rate_limiter.execute_with_retry(_call)
+
+                if hasattr(response, "parsed") and response.parsed is not None:
+                    # If parsed is an instance of response_schema
+                    if isinstance(response.parsed, response_schema):
+                        return response.parsed
+                    if isinstance(response.parsed, dict):
+                        return response_schema.model_validate(response.parsed)
+                    return response.parsed
+
+                if hasattr(response, "text") and response.text:
+                    return response_schema.model_validate_json(response.text)
+
+                raise ValueError("Gemini returned empty response text and null parsed object.")
+
+            except Exception as exc:
+                last_error = exc
+                is_transient_or_missing = False
+                code = getattr(exc, "code", None)
+                if code in (404, 503):
+                    is_transient_or_missing = True
+                else:
+                    exc_str = str(exc).lower()
+                    if "404" in exc_str or "not found" in exc_str or "503" in exc_str or "unavailable" in exc_str or "high demand" in exc_str:
+                        is_transient_or_missing = True
+
+                if is_transient_or_missing:
+                    logger.warning(
+                        f"Model '{model_name}' encountered {exc}. Trying next model in cascade..."
+                    )
+                    continue
+
+                # Non-transient client error or unknown fatal error
+                raise exc
+
+        raise RuntimeError(f"All Gemini models in cascade failed. Last error: {last_error}")

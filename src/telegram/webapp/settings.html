@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>RentSearch — Настройки поиска</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏠</text></svg>">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="./cloud-config.js"></script>
+  <script src="./api-bridge.js"></script>
+  <style>
+    :root {
+      --bg-color: var(--tg-theme-bg-color, #0f172a);
+      --text-color: var(--tg-theme-text-color, #f8fafc);
+      --card-bg: var(--tg-theme-secondary-bg-color, #1e293b);
+      --primary: var(--tg-theme-button-color, #2563eb);
+      --primary-text: var(--tg-theme-button-text-color, #ffffff);
+      --success: #10b981;
+      --border: #334155;
+      --muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      padding: 16px;
+      padding-bottom: 90px;
+    }
+
+    .container {
+      max-width: 500px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 20px;
+      font-weight: 800;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 20px;
+    }
+
+    .section-card {
+      background: var(--card-bg);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+    }
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .field-group {
+      margin-bottom: 12px;
+    }
+
+    .field-group:last-child {
+      margin-bottom: 0;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    input, select {
+      width: 100%;
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid var(--border);
+      color: var(--text-color);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 15px;
+      outline: none;
+      transition: border 0.2s;
+    }
+
+    input:focus, select:focus {
+      border-color: #60a5fa;
+    }
+
+    /* Range Group */
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    /* Pill Selectors */
+    .pills-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .pill-radio {
+      display: none;
+    }
+
+    .pill-label {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      padding: 9px 14px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      transition: all 0.2s;
+    }
+
+    .pill-radio:checked + .pill-label {
+      background: var(--primary);
+      color: var(--primary-text);
+      border-color: var(--primary);
+    }
+
+    /* Switch toggle */
+    .switch-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 0;
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 48px;
+      height: 26px;
+    }
+
+    .switch input { display: none; }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: var(--border);
+      transition: .3s;
+      border-radius: 26px;
+    }
+
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 20px;
+      width: 20px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: .3s;
+      border-radius: 50%;
+    }
+
+    input:checked + .slider {
+      background-color: var(--success);
+    }
+
+    input:checked + .slider:before {
+      transform: translateX(22px);
+    }
+
+    /* Bottom Fixed Save Bar */
+    .save-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(12px);
+      padding: 14px 16px;
+      border-top: 1px solid var(--border);
+      z-index: 100;
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text-color);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    .btn-secondary:active {
+      transform: scale(0.98);
+    }
+
+    .btn-save {
+      width: 100%;
+      background: var(--primary);
+      color: var(--primary-text);
+      border: none;
+      padding: 14px;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 4px 15px rgba(37, 99, 235, 0.4);
+    }
+
+    .btn-save:active {
+      transform: scale(0.98);
+      opacity: 0.9;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+    <h1>⚙️ Настройки поиска</h1>
+    <a href="./app.html#settings" style="font-size:12px;color:#93c5fd;text-decoration:none;font-weight:600;">🚀 Mini App 2.0 →</a>
+  </div>
+  <p class="subtitle">Настройте критерии квартир и частоту автоматического мониторинга.</p>
+
+  <!-- Section 1: Location & Budget -->
+  <div class="section-card">
+    <div class="section-title">📍 Локация и бюджет</div>
+    
+    <div class="field-group">
+      <label>Город для поиска</label>
+      <select id="city-select" onchange="updateCurrency()">
+        <option value="warsaw" selected>🇵🇱 Варшава (Польша)</option>
+        <option value="venezia">🇮🇹 Венеция / Местре (Италия)</option>
+        <option value="all">🌍 Все города (Польша + Италия)</option>
+      </select>
+    </div>
+
+    <div class="row-2 field-group">
+      <div>
+        <label>Тип сделки</label>
+        <select id="deal-type-select" name="deal_type">
+          <option value="rent" selected>🔑 Аренда</option>
+          <option value="buy">💰 Покупка</option>
+          <option value="all">🌍 Все (Аренда + Покупка)</option>
+        </select>
+      </div>
+      <div>
+        <label>Тип недвижимости</label>
+        <select id="property-type-select" name="property_type">
+          <option value="apartment" selected>🏢 Квартира</option>
+          <option value="house">🏡 Дом</option>
+          <option value="all">🌍 Все (Квартиры + Дома)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row-2 field-group">
+      <div>
+        <label>Мин. цена (<span id="curr-label-1">PLN</span>)</label>
+        <input type="number" id="min-price" placeholder="Например, 2500" step="100">
+      </div>
+      <div>
+        <label>Макс. цена (<span id="curr-label-2">PLN</span>)</label>
+        <input type="number" id="max-price" value="5000" step="100">
+      </div>
+    </div>
+
+    <div class="field-group" style="margin-top: 10px;">
+      <label>Область поиска на карте (полигон)</label>
+      <div id="map" style="height: 320px; border-radius: 8px; margin: 8px 0; border: 1px solid rgba(255,255,255,0.15); z-index: 1;"></div>
+      <div style="display: flex; gap: 8px; margin-top: 4px;">
+        <button type="button" class="btn btn-secondary" id="btn-clear-map" onclick="clearPolygon()" style="font-size: 12px; padding: 6px 12px;">Очистить полигон</button>
+        <span id="polygon-info" style="font-size: 12px; opacity: 0.7; align-self: center;">Кликните по карте, чтобы добавить точки</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 2: Commute & Supermarkets -->
+  <div class="section-card">
+    <div class="section-title">🚗 Время до центра и магазины</div>
+
+    <div class="field-group">
+      <label>Макс. время до центра города (авто)</label>
+      <div class="pills-group">
+        <input type="radio" name="commute" id="c15" value="15" class="pill-radio">
+        <label for="c15" class="pill-label">≤ 15 мин</label>
+
+        <input type="radio" name="commute" id="c30" value="30" class="pill-radio" checked>
+        <label for="c30" class="pill-label">≤ 30 мин</label>
+
+        <input type="radio" name="commute" id="c45" value="45" class="pill-radio">
+        <label for="c45" class="pill-label">≤ 45 мин</label>
+
+        <input type="radio" name="commute" id="cAny" value="999" class="pill-radio">
+        <label for="cAny" class="pill-label">Любое</label>
+      </div>
+    </div>
+
+    <div class="field-group">
+      <label>Пешком до супермаркета (Biedronka, Lidl, Conad)</label>
+      <div class="pills-group">
+        <input type="radio" name="market" id="m5" value="5" class="pill-radio">
+        <label for="m5" class="pill-label">≤ 5 мин</label>
+
+        <input type="radio" name="market" id="m10" value="10" class="pill-radio" checked>
+        <label for="m10" class="pill-label">≤ 10 мин</label>
+
+        <input type="radio" name="market" id="mAny" value="999" class="pill-radio">
+        <label for="mAny" class="pill-label">Не важно</label>
+      </div>
+    </div>
+
+    <div class="switch-row" style="margin-top: 10px;">
+      <div>
+        <div style="font-size: 14px; font-weight: 600;">🐾 Разрешены животные</div>
+        <div style="font-size: 12px; color: var(--muted);">Искать только варианты pet-friendly</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="pets-switch">
+        <span class="slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <!-- Section 3: Monitoring Frequency -->
+  <div class="section-card">
+    <div class="section-title">⏱️ Частота фонового мониторинга</div>
+    <p style="font-size: 12px; color: var(--muted); margin-bottom: 12px;">
+      Как часто бот должен автономно проверять новые объявления в фоновом режиме:
+    </p>
+
+    <div class="pills-group">
+      <input type="radio" name="schedule" id="s0" value="0" class="pill-radio">
+      <label for="s0" class="pill-label">Только вручную</label>
+
+      <input type="radio" name="schedule" id="s1" value="1" class="pill-radio">
+      <label for="s1" class="pill-label">Каждый 1 час</label>
+
+      <input type="radio" name="schedule" id="s2" value="2" class="pill-radio" checked>
+      <label for="s2" class="pill-label">Каждые 2 часа</label>
+
+      <input type="radio" name="schedule" id="s4" value="4" class="pill-radio">
+      <label for="s4" class="pill-label">Каждые 4 часа</label>
+
+      <input type="radio" name="schedule" id="s24" value="24" class="pill-radio">
+      <label for="s24" class="pill-label">1 раз в сутки (в 9:00)</label>
+    </div>
+  </div>
+
+  <!-- Section 4: Tenant Profile (For 1-Click Messages) -->
+  <div class="section-card">
+    <div class="section-title">👤 Данные арендатора (для авто-сообщений)</div>
+    
+    <div class="field-group">
+      <label>Ваше имя</label>
+      <input type="text" id="tenant-name" value="Kirill">
+    </div>
+
+    <div class="row-2 field-group">
+      <div>
+        <label>Сколько человек</label>
+        <input type="number" id="people-count" value="1" min="1" max="10">
+      </div>
+      <div>
+        <label>Дата заезда</label>
+        <input type="text" id="move-in-date" value="ASAP / w tym miesiącu">
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="save-bar">
+  <button class="btn-save" onclick="saveSettings()">
+    <span>💾 Сохранить настройки</span>
+  </button>
+</div>
+
+<script>
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.expand();
+    if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.2") && tg.enableClosingConfirmation) {
+      tg.enableClosingConfirmation();
+    }
+  }
+
+  const CITY_COORDS = {
+    warsaw: [52.2297, 21.0122],
+    venezia: [45.4408, 12.3155],
+    all: [50.0, 18.0]
+  };
+
+  let map = null;
+  let polygonPoints = [];
+  let markers = [];
+  let polygonLayer = null;
+
+  function updatePolygonInfo() {
+    const info = document.getElementById("polygon-info");
+    if (!info) return;
+    const count = polygonPoints.length;
+    if (count === 0) {
+      info.textContent = "Кликните по карте, чтобы добавить точки";
+    } else if (count === 1) {
+      info.textContent = "Добавлена 1 точка (нужно минимум 3)";
+    } else if (count === 2) {
+      info.textContent = "Добавлено 2 точки (нужно минимум 3)";
+    } else {
+      info.textContent = `Полигон: ${count} вершин (перетащите маркеры для изменения)`;
+    }
+  }
+
+  function redrawPolygon() {
+    if (!map || typeof L === "undefined") return;
+    if (polygonLayer) {
+      map.removeLayer(polygonLayer);
+      polygonLayer = null;
+    }
+    if (polygonPoints.length >= 3) {
+      polygonLayer = L.polygon(polygonPoints, {
+        color: '#3388ff',
+        fillColor: '#3388ff',
+        fillOpacity: 0.25,
+        weight: 2
+      }).addTo(map);
+    }
+    updatePolygonInfo();
+  }
+
+  function addVertex(lat, lng) {
+    if (!map || typeof L === "undefined") return;
+    const pt = [lat, lng];
+    polygonPoints.push(pt);
+    const marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+    markers.push(marker);
+
+    marker.on('drag', function(e) {
+      const idx = markers.indexOf(marker);
+      if (idx !== -1) {
+        polygonPoints[idx] = [e.latlng.lat, e.latlng.lng];
+        redrawPolygon();
+      }
+    });
+
+    marker.on('dragend', function(e) {
+      const idx = markers.indexOf(marker);
+      if (idx !== -1) {
+        polygonPoints[idx] = [e.latlng.lat, e.latlng.lng];
+        redrawPolygon();
+      }
+    });
+
+    marker.on('click', function(e) {
+      if (window.L && L.DomEvent) {
+        L.DomEvent.stopPropagation(e);
+      }
+      const idx = markers.indexOf(marker);
+      if (idx !== -1) {
+        map.removeLayer(marker);
+        markers.splice(idx, 1);
+        polygonPoints.splice(idx, 1);
+        redrawPolygon();
+      }
+    });
+
+    redrawPolygon();
+  }
+
+  function clearPolygon() {
+    markers.forEach(m => {
+      if (map && m) map.removeLayer(m);
+    });
+    markers = [];
+    if (polygonLayer && map) {
+      map.removeLayer(polygonLayer);
+      polygonLayer = null;
+    }
+    polygonPoints = [];
+    updatePolygonInfo();
+  }
+
+  function initMap() {
+    if (typeof L === "undefined") return;
+    const mapEl = document.getElementById("map");
+    if (!mapEl || map) return;
+
+    const city = document.getElementById("city-select")?.value || "warsaw";
+    const center = CITY_COORDS[city] || CITY_COORDS.warsaw;
+    const zoom = (city === "all") ? 6 : 12;
+
+    map = L.map('map').setView(center, zoom);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19,
+      attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), TomTom'
+    }).addTo(map);
+
+    map.on('click', function(e) {
+      addVertex(e.latlng.lat, e.latlng.lng);
+    });
+
+    setTimeout(() => {
+      if (map) map.invalidateSize();
+    }, 200);
+  }
+
+  function updateCurrency() {
+    const city = document.getElementById("city-select").value;
+    const curr = (city === "venezia") ? "EUR" : "PLN";
+    document.getElementById("curr-label-1").textContent = curr;
+    document.getElementById("curr-label-2").textContent = curr;
+    
+    // Default prices per currency
+    const maxInput = document.getElementById("max-price");
+    if (city === "venezia" && maxInput.value > 2000) {
+      maxInput.value = 1200;
+    } else if (city === "warsaw" && maxInput.value < 2000) {
+      maxInput.value = 5000;
+    }
+
+    if (map && polygonPoints.length === 0) {
+      const center = CITY_COORDS[city] || CITY_COORDS.warsaw;
+      const zoom = (city === "all") ? 6 : 12;
+      map.setView(center, zoom);
+    }
+  }
+
+  function initFromPreferences(prefs) {
+    if (!prefs) return;
+    if (prefs.city) {
+      const cityEl = document.getElementById("city-select");
+      if (cityEl) {
+        cityEl.value = prefs.city;
+        updateCurrency();
+      }
+    }
+    if (prefs.deal_type) {
+      const dealEl = document.getElementById("deal-type-select") || document.getElementById("deal-type");
+      if (dealEl) dealEl.value = prefs.deal_type.toLowerCase();
+    }
+    if (prefs.property_type) {
+      const propEl = document.getElementById("property-type-select") || document.getElementById("property-type");
+      if (propEl) propEl.value = prefs.property_type.toLowerCase();
+    }
+    if (prefs.min_price !== undefined && prefs.min_price !== null) {
+      const minEl = document.getElementById("min-price");
+      if (minEl) minEl.value = prefs.min_price;
+    }
+    if (prefs.max_price !== undefined && prefs.max_price !== null) {
+      const maxEl = document.getElementById("max-price");
+      if (maxEl) maxEl.value = prefs.max_price;
+    }
+    if (prefs.max_commute_min !== undefined && prefs.max_commute_min !== null) {
+      const commuteEl = document.querySelector(`input[name="commute"][value="${prefs.max_commute_min}"]`);
+      if (commuteEl) commuteEl.checked = true;
+    }
+    if (prefs.max_supermarket_walk_min !== undefined && prefs.max_supermarket_walk_min !== null) {
+      const marketEl = document.querySelector(`input[name="market"][value="${prefs.max_supermarket_walk_min}"]`);
+      if (marketEl) marketEl.checked = true;
+    }
+    if (prefs.pets_required !== undefined && prefs.pets_required !== null) {
+      const petsEl = document.getElementById("pets-switch");
+      if (petsEl) petsEl.checked = Boolean(prefs.pets_required);
+    }
+    if (prefs.schedule_interval_hours !== undefined && prefs.schedule_interval_hours !== null) {
+      const schedEl = document.querySelector(`input[name="schedule"][value="${prefs.schedule_interval_hours}"]`);
+      if (schedEl) schedEl.checked = true;
+    }
+    if (prefs.tenant_name) {
+      const nameEl = document.getElementById("tenant-name");
+      if (nameEl) nameEl.value = prefs.tenant_name;
+    }
+    if (prefs.people_count !== undefined && prefs.people_count !== null) {
+      const pcEl = document.getElementById("people-count");
+      if (pcEl) pcEl.value = prefs.people_count;
+    }
+    if (prefs.move_in_date) {
+      const dateEl = document.getElementById("move-in-date");
+      if (dateEl) dateEl.value = prefs.move_in_date;
+    }
+
+    if (Array.isArray(prefs.boundary_polygon) && prefs.boundary_polygon.length >= 3) {
+      clearPolygon();
+      if (typeof L !== "undefined" && !map) {
+        initMap();
+      }
+      prefs.boundary_polygon.forEach(pt => {
+        if (Array.isArray(pt) && pt.length >= 2) {
+          addVertex(Number(pt[0]), Number(pt[1]));
+        }
+      });
+      if (polygonLayer && map) {
+        try {
+          map.fitBounds(polygonLayer.getBounds());
+        } catch (err) {
+          console.warn("Could not fitBounds:", err);
+        }
+      }
+    }
+  }
+
+  // Auto-populate from URL query params if present
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const initialPrefs = {};
+    if (params.has("city")) initialPrefs.city = params.get("city");
+    if (params.has("deal_type")) initialPrefs.deal_type = params.get("deal_type");
+    if (params.has("property_type")) initialPrefs.property_type = params.get("property_type");
+    if (params.has("min_price")) initialPrefs.min_price = parseFloat(params.get("min_price"));
+    if (params.has("max_price")) initialPrefs.max_price = parseFloat(params.get("max_price"));
+    if (params.has("commute")) initialPrefs.max_commute_min = parseFloat(params.get("commute"));
+    if (params.has("market")) initialPrefs.max_supermarket_walk_min = parseFloat(params.get("market"));
+    if (params.has("pets")) initialPrefs.pets_required = params.get("pets") === "true";
+    if (params.has("schedule")) initialPrefs.schedule_interval_hours = parseInt(params.get("schedule"));
+    if (params.has("tenant_name")) initialPrefs.tenant_name = params.get("tenant_name");
+    if (params.has("people_count")) initialPrefs.people_count = parseInt(params.get("people_count"));
+    if (params.has("move_in_date")) initialPrefs.move_in_date = params.get("move_in_date");
+    if (params.has("boundary_polygon")) {
+      try {
+        initialPrefs.boundary_polygon = JSON.parse(params.get("boundary_polygon"));
+      } catch (e) {
+        console.warn("Could not parse boundary_polygon parameter:", e);
+      }
+    }
+    if (Object.keys(initialPrefs).length > 0) {
+      initFromPreferences(initialPrefs);
+    } else if (typeof fetch === "function") {
+      fetch("/api/preferences")
+        .then(r => r.ok ? r.json() : null)
+        .then(res => {
+          if (res && res.preferences) {
+            initFromPreferences(res.preferences);
+          }
+        })
+        .catch(() => {});
+    }
+  } catch (e) {
+    console.error("Error parsing URL parameters:", e);
+  }
+
+  function saveSettings() {
+    const city = document.getElementById("city-select").value;
+    const dealType = (document.getElementById("deal-type-select")?.value || document.getElementById("deal-type")?.value || "rent").toLowerCase();
+    const propertyType = (document.getElementById("property-type-select")?.value || document.getElementById("property-type")?.value || "apartment").toLowerCase();
+    const minPrice = parseFloat(document.getElementById("min-price").value) || null;
+    const maxPrice = parseFloat(document.getElementById("max-price").value) || null;
+    
+    const commute = parseFloat(document.querySelector('input[name="commute"]:checked')?.value || 35);
+    const market = parseFloat(document.querySelector('input[name="market"]:checked')?.value || 10);
+    const pets = document.getElementById("pets-switch").checked;
+    
+    const schedule = parseInt(document.querySelector('input[name="schedule"]:checked')?.value || 2);
+    const tenantName = document.getElementById("tenant-name").value.trim() || "Kirill";
+    const peopleCount = parseInt(document.getElementById("people-count").value) || 1;
+    const moveInDate = document.getElementById("move-in-date").value.trim() || "ASAP";
+
+    const boundaryPolygon = (polygonPoints.length >= 3)
+      ? polygonPoints.map(p => [Number(p[0].toFixed(6)), Number(p[1].toFixed(6))])
+      : null;
+
+    const payload = {
+      action: "save_settings",
+      city: city,
+      deal_type: dealType,
+      property_type: propertyType,
+      country: (city === "venezia") ? "italy" : "poland",
+      currency: (city === "venezia") ? "EUR" : "PLN",
+      boundary_polygon: boundaryPolygon,
+      min_price: minPrice,
+      max_price: maxPrice,
+      max_commute_min: commute,
+      max_supermarket_walk_min: market,
+      pets_required: pets,
+      schedule_interval_hours: schedule,
+      tenant_name: tenantName,
+      people_count: peopleCount,
+      move_in_date: moveInDate
+    };
+
+    if (typeof fetch === "function") {
+      fetch("/api/preferences", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+    }
+
+    if (tg && tg.sendData) {
+      try {
+        tg.sendData(JSON.stringify(payload));
+        if (tg.close) tg.close();
+        return;
+      } catch (err) {
+        console.warn("Telegram WebApp.sendData unavailable outside Telegram client:", err);
+      }
+    }
+    alert("✅ Настройки сохранены!\n\n" + JSON.stringify(payload, null, 2));
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    initMap();
+  });
+  window.addEventListener("load", () => {
+    if (map) map.invalidateSize();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && map) {
+      map.invalidateSize();
+    }
+  });
+</script>
+
+</body>
+</html>
+

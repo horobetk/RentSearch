@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>RentSearch — Mini App 2.0</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏠</text></svg>">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="./cloud-config.js"></script>
+  <script src="./api-bridge.js"></script>
+  <style>
+    :root {
+      --bg-color: var(--tg-theme-bg-color, #0f172a);
+      --text-color: var(--tg-theme-text-color, #f8fafc);
+      --card-bg: var(--tg-theme-secondary-bg-color, #1e293b);
+      --primary: var(--tg-theme-button-color, #2563eb);
+      --primary-text: var(--tg-theme-button-text-color, #ffffff);
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --muted: #94a3b8;
+      --border: #334155;
+      --safe-top: var(--tg-content-safe-area-inset-top, 0px);
+      --safe-bottom: var(--tg-content-safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      padding: calc(10px + var(--safe-top)) 12px calc(90px + var(--safe-bottom)) 12px;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 640px;
+      margin: 0 auto;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .brand {
+      font-size: 17px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mode-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.15);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    /* Navigation Tabs */
+    .nav-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-bottom: 12px;
+      background: var(--card-bg);
+      padding: 5px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+    }
+
+    .nav-tab {
+      padding: 8px 4px;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      transition: all 0.2s;
+    }
+
+    .nav-tab.active {
+      background: var(--primary);
+      color: var(--primary-text);
+    }
+
+    .nav-tab.hidden {
+      display: none;
+    }
+
+    .badge {
+      background: rgba(255, 255, 255, 0.2);
+      padding: 1px 6px;
+      border-radius: 10px;
+      font-size: 10px;
+    }
+
+    .view-panel {
+      display: none;
+    }
+
+    .view-panel.active {
+      display: block;
+    }
+
+    /* Filter Chips */
+    .chips-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+      scrollbar-width: none;
+    }
+
+    .chip {
+      background: var(--card-bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 18px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .chip.active {
+      background: var(--primary);
+      color: var(--primary-text);
+      border-color: var(--primary);
+    }
+
+    /* Carousel */
+    .carousel-container {
+      position: relative;
+      width: 100%;
+      height: 260px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #020617;
+      margin-bottom: 12px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+
+    .carousel-slide {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+
+    .carousel-slide.active {
+      display: block;
+    }
+
+    .carousel-btn {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      background: rgba(15, 23, 42, 0.7);
+      color: #fff;
+      border: none;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .carousel-btn.prev { left: 10px; }
+    .carousel-btn.next { right: 10px; }
+
+    .carousel-counter {
+      position: absolute;
+      bottom: 10px;
+      right: 12px;
+      background: rgba(0,0,0,0.7);
+      color: #fff;
+      padding: 3px 9px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .feed-counter {
+      position: absolute;
+      bottom: 10px;
+      left: 12px;
+      background: rgba(0,0,0,0.7);
+      color: #fff;
+      padding: 3px 9px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .score-badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 5px 11px;
+      border-radius: 20px;
+      font-weight: 700;
+      font-size: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+    }
+
+    .score-high { background: #059669; color: #fff; }
+    .score-med { background: #d97706; color: #fff; }
+    .score-low { background: #dc2626; color: #fff; }
+
+    /* Cards & Sections */
+    .card, .section-card {
+      background: var(--card-bg);
+      border-radius: 16px;
+      padding: 15px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+    }
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .title {
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.3;
+      margin-bottom: 6px;
+    }
+
+    .location {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .price-box {
+      background: rgba(37, 99, 235, 0.1);
+      border: 1px solid rgba(37, 99, 235, 0.3);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+
+    .price-main {
+      font-size: 20px;
+      font-weight: 800;
+      color: #60a5fa;
+    }
+
+    .price-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .badge-sqm {
+      background: rgba(96, 165, 250, 0.15);
+      color: #93c5fd;
+      border: 1px solid rgba(96, 165, 250, 0.3);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .badge-price-drop {
+      background: rgba(239, 68, 68, 0.15);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      margin-top: 8px;
+      display: none;
+    }
+
+    .badge-scam {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 10px;
+      display: none;
+    }
+
+    .tags-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .tag-item {
+      background: rgba(255, 255, 255, 0.04);
+      padding: 9px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .tag-label {
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 2px;
+    }
+
+    .tag-val {
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .outreach-textarea {
+      width: 100%;
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid var(--border);
+      color: var(--text-color);
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      resize: none;
+      height: 92px;
+      margin-bottom: 8px;
+    }
+
+    .btn-primary, .btn-secondary {
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid var(--border);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: var(--primary-text);
+      border-color: var(--primary);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-color);
+    }
+
+    .action-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(15, 23, 42, 0.96);
+      backdrop-filter: blur(12px);
+      padding: 10px 12px calc(10px + var(--safe-bottom)) 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      max-width: 664px;
+      margin: 0 auto;
+      z-index: 100;
+    }
+
+    .btn-action {
+      flex: 1;
+      padding: 12px 8px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .btn-pass {
+      background: rgba(239, 68, 68, 0.15);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+
+    .btn-fav {
+      background: rgba(236, 72, 153, 0.2);
+      color: #f472b6;
+      border: 1px solid rgba(236, 72, 153, 0.4);
+    }
+
+    .btn-seller {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-external {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Form Controls */
+    .field-group { margin-bottom: 12px; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    label.field-lbl {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 5px;
+      text-transform: uppercase;
+    }
+    input, select {
+      width: 100%;
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid var(--border);
+      color: var(--text-color);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+    }
+    .pills-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill-radio { display: none; }
+    .pill-label {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 18px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill-radio:checked + .pill-label {
+      background: var(--primary);
+      color: var(--primary-text);
+      border-color: var(--primary);
+    }
+
+    /* Switch toggle */
+    .switch-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .switch { position: relative; display: inline-block; width: 46px; height: 24px; }
+    .switch input { display: none; }
+    .slider {
+      position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+      background-color: var(--border); transition: .3s; border-radius: 24px;
+    }
+    .slider:before {
+      position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px;
+      background-color: white; transition: .3s; border-radius: 50%;
+    }
+    input:checked + .slider { background-color: var(--success); }
+    input:checked + .slider:before { transform: translateX(22px); }
+
+    /* List Items (Wishlist & Admin) */
+    .list-item {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .list-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .status-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .status-active { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+    .status-pending { background: rgba(245,158,11,0.2); color: #fcd34d; }
+    .status-banned { background: rgba(239,68,68,0.2); color: #fca5a5; }
+
+    .toast {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-100px);
+      background: #10b981;
+      color: #fff;
+      padding: 9px 18px;
+      border-radius: 30px;
+      font-weight: 600;
+      font-size: 13px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+      transition: transform 0.25s ease;
+      z-index: 1000;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+
+<div class="toast" id="toast">✅ Готово</div>
+
+<div class="container">
+  <div class="topbar">
+    <div class="brand">🏠 RentSearch <span style="font-size:11px;color:var(--muted);font-weight:500;">2.0</span></div>
+    <div class="mode-pill" id="mode-pill">Local API</div>
+  </div>
+
+  <!-- 4-Tab Navigation -->
+  <div class="nav-tabs">
+    <button class="nav-tab active" id="tab-feed" onclick="switchTab('feed')">
+      <span>🏠 Лента</span>
+      <span class="badge" id="feed-count">0</span>
+    </button>
+    <button class="nav-tab" id="tab-wishlist" onclick="switchTab('wishlist')">
+      <span>❤️ Избранное</span>
+      <span class="badge" id="wishlist-count">0</span>
+    </button>
+    <button class="nav-tab" id="tab-settings" onclick="switchTab('settings')">
+      <span>⚙️ Карта</span>
+    </button>
+    <button class="nav-tab" id="tab-admin" onclick="switchTab('admin')">
+      <span>🛡️ Админ</span>
+    </button>
+  </div>
+
+  <!-- TAB 1: LISTINGS FEED & CARD VIEWER -->
+  <div id="panel-feed" class="view-panel active">
+    <div class="chips-row">
+      <button class="chip active" onclick="setFeedFilter('all', this)">🌍 Все</button>
+      <button class="chip" onclick="setFeedFilter('warsaw', this)">🇵🇱 Варшава</button>
+      <button class="chip" onclick="setFeedFilter('venezia', this)">🇮🇹 Венеция</button>
+      <button class="chip" onclick="setFeedFilter('rent', this)">🔑 Аренда</button>
+      <button class="chip" onclick="setFeedFilter('buy', this)">💰 Покупка</button>
+      <button class="chip" onclick="setFeedFilter('drop', this)">🔥 Скидки</button>
+    </div>
+
+    <div class="carousel-container">
+      <div id="slides-wrapper">
+        <img src="https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800" class="carousel-slide active" alt="Property">
+      </div>
+      <div class="score-badge score-high" id="score-badge">AI Score: 85/100</div>
+      <button class="carousel-btn prev" onclick="prevSlide()">&#10094;</button>
+      <button class="carousel-btn next" onclick="nextSlide()">&#10095;</button>
+      <div class="feed-counter" id="feed-idx-counter">Карточка 1 / 1</div>
+      <div class="carousel-counter" id="carousel-counter">Фото 1 / 1</div>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:10px;">
+      <button class="btn-secondary" style="flex:1;" onclick="prevListing()">◀ Предыдущая</button>
+      <button class="btn-secondary" style="flex:1;" onclick="nextListing()">Следующая ▶</button>
+    </div>
+
+    <div class="card">
+      <div id="scam-banner" class="badge-scam"></div>
+      <h1 class="title" id="listing-title">Загрузка объявлений...</h1>
+      <div class="location" id="listing-location">📍 Warszawa</div>
+
+      <div class="price-box">
+        <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+          <div class="price-main" id="price-total">—</div>
+          <span class="badge-sqm" id="badge-sqm" style="display:none;">—</span>
+        </div>
+        <div class="badge-price-drop" id="badge-price-drop"></div>
+        <div class="price-sub" id="price-breakdown"></div>
+      </div>
+
+      <div class="tags-grid">
+        <div class="tag-item">
+          <div class="tag-label">Ремонт (AI Vision)</div>
+          <div class="tag-val" id="tag-renovation">—</div>
+        </div>
+        <div class="tag-item">
+          <div class="tag-label">Супермаркет пешком</div>
+          <div class="tag-val" id="tag-supermarket">—</div>
+        </div>
+        <div class="tag-item">
+          <div class="tag-label">Авто / Транспорт</div>
+          <div class="tag-val" id="tag-commute">—</div>
+        </div>
+        <div class="tag-item">
+          <div class="tag-label">Животные</div>
+          <div class="tag-val" id="tag-pets">—</div>
+        </div>
+        <div class="tag-item">
+          <div class="tag-label">Окружение / Риски</div>
+          <div class="tag-val" id="tag-hazards">—</div>
+        </div>
+        <div class="tag-item">
+          <div class="tag-label">Тип / Условия</div>
+          <div class="tag-val" id="tag-flags">—</div>
+        </div>
+      </div>
+
+      <div style="font-size:13px;color:var(--muted);line-height:1.4;" id="ai-summary"></div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-title">✉️ Сообщение арендодателю</div>
+      <textarea class="outreach-textarea" id="outreach-text" readonly></textarea>
+      <button class="btn-primary" style="width:100%;" onclick="copyOutreachMessage()">📋 Скопировать текст</button>
+    </div>
+  </div>
+
+  <!-- TAB 2: WISHLIST -->
+  <div id="panel-wishlist" class="view-panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h2 style="font-size:17px;">❤️ Избранные варианты</h2>
+      <button class="btn-secondary" style="font-size:11px;padding:6px 10px;" onclick="loadWishlist()">🔄 Обновить</button>
+    </div>
+    <div id="wishlist-container"></div>
+  </div>
+
+  <!-- TAB 3: SETTINGS & LEAFLET POLYGON MAP -->
+  <div id="panel-settings" class="view-panel">
+    <div class="section-card">
+      <div class="section-title">📍 Город, тип сделки и бюджет</div>
+      <div class="field-group">
+        <label class="field-lbl">Город</label>
+        <select id="city-select" onchange="onCityChange()">
+          <option value="warsaw" selected>🇵🇱 Варшава (Польша)</option>
+          <option value="venezia">🇮🇹 Венеция / Местре (Италия)</option>
+          <option value="all">🌍 Все города</option>
+        </select>
+      </div>
+      <div class="row-2 field-group">
+        <div>
+          <label class="field-lbl">Тип сделки</label>
+          <select id="deal-type-select">
+            <option value="rent" selected>🔑 Аренда</option>
+            <option value="buy">💰 Покупка</option>
+            <option value="all">🌍 Все</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-lbl">Недвижимость</label>
+          <select id="property-type-select">
+            <option value="apartment" selected>🏢 Квартира</option>
+            <option value="house">🏡 Дом</option>
+            <option value="all">🌍 Все</option>
+          </select>
+        </div>
+      </div>
+      <div class="row-2 field-group">
+        <div>
+          <label class="field-lbl">Мин. цена (<span id="curr-label-1">PLN</span>)</label>
+          <input type="number" id="min-price" placeholder="2000" step="100">
+        </div>
+        <div>
+          <label class="field-lbl">Макс. цена (<span id="curr-label-2">PLN</span>)</label>
+          <input type="number" id="max-price" value="5000" step="100">
+        </div>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-title">🗺️ Граница зоны поиска на карте</div>
+      <div id="map" style="height: 300px; border-radius: 10px; margin-bottom: 8px; border: 1px solid var(--border); z-index: 1;"></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="btn-secondary" id="btn-clear-map" onclick="clearPolygon()">Очистить полигон</button>
+        <button type="button" class="btn-secondary" onclick="recenterMap()">Центрировать</button>
+        <span id="polygon-info" style="font-size:12px;color:var(--muted);">Кликните по карте, чтобы добавить точки</span>
+      </div>
+    </div>
+
+    <div class="section-card">
+      <div class="section-title">🚗 Доезд, животные и расписание</div>
+      <div class="field-group">
+        <label class="field-lbl">Макс. время до центра (мин)</label>
+        <div class="pills-group">
+          <input type="radio" name="commute" id="c15" value="15" class="pill-radio"><label for="c15" class="pill-label">≤ 15</label>
+          <input type="radio" name="commute" id="c30" value="30" class="pill-radio" checked><label for="c30" class="pill-label">≤ 30</label>
+          <input type="radio" name="commute" id="c45" value="45" class="pill-radio"><label for="c45" class="pill-label">≤ 45</label>
+          <input type="radio" name="commute" id="cAny" value="999" class="pill-radio"><label for="cAny" class="pill-label">Любое</label>
+        </div>
+      </div>
+      <div class="field-group">
+        <label class="field-lbl">Пешком до супермаркета (мин)</label>
+        <div class="pills-group">
+          <input type="radio" name="market" id="m5" value="5" class="pill-radio"><label for="m5" class="pill-label">≤ 5</label>
+          <input type="radio" name="market" id="m10" value="10" class="pill-radio" checked><label for="m10" class="pill-label">≤ 10</label>
+          <input type="radio" name="market" id="mAny" value="999" class="pill-radio"><label for="mAny" class="pill-label">Не важно</label>
+        </div>
+      </div>
+      <div class="switch-row field-group">
+        <span style="font-size:13px;font-weight:600;">🐾 Только можно с животными</span>
+        <label class="switch"><input type="checkbox" id="pets-switch"><span class="slider"></span></label>
+      </div>
+      <div class="field-group">
+        <label class="field-lbl">Частота автопоиска</label>
+        <div class="pills-group">
+          <input type="radio" name="schedule" id="s0" value="0" class="pill-radio"><label for="s0" class="pill-label">Вручную</label>
+          <input type="radio" name="schedule" id="s2" value="2" class="pill-radio" checked><label for="s2" class="pill-label">Каждые 2ч</label>
+          <input type="radio" name="schedule" id="s4" value="4" class="pill-radio"><label for="s4" class="pill-label">4ч</label>
+          <input type="radio" name="schedule" id="s24" value="24" class="pill-radio"><label for="s24" class="pill-label">1р/сутки</label>
+        </div>
+      </div>
+      <div class="row-2 field-group">
+        <div>
+          <label class="field-lbl">Имя</label>
+          <input type="text" id="tenant-name" value="Kirill">
+        </div>
+        <div>
+          <label class="field-lbl">Человек</label>
+          <input type="number" id="people-count" value="1" min="1" max="10">
+        </div>
+      </div>
+      <div class="field-group">
+        <label class="field-lbl">Дата заезда</label>
+        <input type="text" id="move-in-date" value="ASAP / w tym miesiącu">
+      </div>
+      <button class="btn-primary" id="btn-save-settings" style="width:100%;padding:13px;" onclick="saveSettings()">💾 Сохранить настройки</button>
+    </div>
+  </div>
+
+  <!-- TAB 4: ADMIN PANEL -->
+  <div id="panel-admin" class="view-panel">
+    <div class="section-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div class="section-title" style="margin-bottom:0;">🛡️ Панель администратора</div>
+        <button class="btn-secondary" style="font-size:11px;padding:6px 10px;" onclick="loadAdminUsers()">🔄 Обновить</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        <button class="btn-primary" style="flex:1;" onclick="triggerBackgroundScan()">🔍 Запустить скан сейчас</button>
+      </div>
+      <div id="admin-users-list">Загрузка пользователей...</div>
+    </div>
+  </div>
+</div>
+
+<!-- Fixed Action Bar (only visible in Feed tab) -->
+<div class="action-bar" id="feed-action-bar">
+  <button class="btn-action btn-pass" onclick="handleCardChoice('pass')">👎 Скрыть</button>
+  <button class="btn-action btn-fav" onclick="handleCardChoice('fav')">❤️ В избр.</button>
+  <button class="btn-action btn-seller" onclick="handleCardChoice('seller')">💬 Написать</button>
+  <a class="btn-external" id="btn-seller-link" href="#" target="_blank" rel="noopener noreferrer">🔗</a>
+</div>
+
+<script>
+  const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+  if (tg) {
+    try {
+      if (tg.ready) tg.ready();
+      if (tg.expand) tg.expand();
+      if (tg.isVersionAtLeast && tg.isVersionAtLeast("8.0") && tg.requestFullscreen) {
+        tg.requestFullscreen();
+      }
+      if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.2") && tg.enableClosingConfirmation) {
+        tg.enableClosingConfirmation();
+      }
+    } catch (_) {}
+  }
+
+  const API = window.RentSearchAPI;
+  const CITY_COORDS = { warsaw: [52.2297, 21.0122], venezia: [45.4408, 12.3155], all: [50.0, 18.0] };
+
+  let allListings = [];
+  let filteredListings = [];
+  let currentListingIdx = 0;
+  let currentSlide = 0;
+  let activePhotos = [];
+  let activeFeedFilter = "all";
+
+  let map = null;
+  let polygonPoints = [];
+  let markers = [];
+  let polygonLayer = null;
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 2600);
+  }
+
+  function switchTab(tabName) {
+    ["feed", "wishlist", "settings", "admin"].forEach((name) => {
+      document.getElementById("panel-" + name).classList.toggle("active", name === tabName);
+      document.getElementById("tab-" + name).classList.toggle("active", name === tabName);
+    });
+    document.getElementById("feed-action-bar").style.display = tabName === "feed" ? "flex" : "none";
+
+    if (tabName === "settings") {
+      initMap();
+      setTimeout(() => {
+        if (!map) return;
+        map.invalidateSize(false);
+        if (polygonPoints.length >= 3 && polygonLayer) {
+          try { map.fitBounds(polygonLayer.getBounds(), { padding: [20, 20], maxZoom: 14 }); } catch (_) {}
+        } else if (map.getZoom() < 3) {
+          recenterMap();
+        }
+      }, 150);
+    } else if (tabName === "wishlist") {
+      loadWishlist();
+    } else if (tabName === "admin") {
+      loadAdminUsers();
+    }
+  }
+
+  function setFeedFilter(filterKey, btnEl) {
+    activeFeedFilter = filterKey;
+    document.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
+    if (btnEl) btnEl.classList.add("active");
+    applyFeedFilter();
+  }
+
+  function applyFeedFilter() {
+    filteredListings = allListings.filter((item) => {
+      const city = String(item.city || "").toLowerCase();
+      const deal = String(item.deal_type || "rent").toLowerCase();
+      if (activeFeedFilter === "warsaw") return city.includes("warsaw") || city.includes("warszawa");
+      if (activeFeedFilter === "venezia") return city.includes("venez") || city.includes("mestre");
+      if (activeFeedFilter === "rent") return deal === "rent";
+      if (activeFeedFilter === "buy") return deal === "buy";
+      if (activeFeedFilter === "drop") return Number(item.price_drop || 0) > 0;
+      return true;
+    });
+    currentListingIdx = 0;
+    document.getElementById("feed-count").textContent = filteredListings.length;
+    renderCurrentListing();
+  }
+
+  function nextListing() {
+    if (filteredListings.length <= 1) return;
+    currentListingIdx = (currentListingIdx + 1) % filteredListings.length;
+    renderCurrentListing();
+  }
+
+  function prevListing() {
+    if (filteredListings.length <= 1) return;
+    currentListingIdx = (currentListingIdx - 1 + filteredListings.length) % filteredListings.length;
+    renderCurrentListing();
+  }
+
+  function renderCurrentListing() {
+    const item = filteredListings[currentListingIdx];
+    const totalCount = filteredListings.length || 0;
+    document.getElementById("feed-idx-counter").textContent = totalCount > 0 ? `Карточка ${currentListingIdx + 1} / ${totalCount}` : "Нет карточек";
+
+    if (!item) {
+      document.getElementById("listing-title").textContent = "По выбранным фильтрам пока нет объявлений";
+      document.getElementById("price-total").textContent = "—";
+      document.getElementById("ai-summary").textContent = "Попробуйте изменить фильтр или запустить сканирование.";
+      return;
+    }
+
+    document.getElementById("listing-title").textContent = item.title || "Объявление";
+    document.getElementById("listing-location").textContent = `📍 ${item.city || ""} (${item.source || "web"})`;
+
+    const curr = item.currency || (String(item.country || "").toLowerCase().includes("ital") ? "EUR" : "PLN");
+    const totalCost = Number(item.true_monthly_cost || item.effective_price || item.price_pln || item.price_eur || 0);
+    const base = Number(item.price_pln || item.price_eur || item.effective_price || 0);
+    const admin = Number(item.admin_fee || 0);
+    const dealLabel = (item.deal_type || "rent") === "buy" ? "" : " / мес";
+
+    document.getElementById("price-total").textContent = `${totalCost.toLocaleString()} ${curr}${dealLabel}`;
+    document.getElementById("price-breakdown").textContent = `База: ${base.toLocaleString()} ${curr} • Чинш/сборы: ${admin.toLocaleString()} ${curr} • ${item.area_sqm || "—"} м²`;
+
+    const sqmBadge = document.getElementById("badge-sqm");
+    const sqmVal = item.price_per_sqm || ((item.area_sqm > 0 && base > 0) ? Math.round((base / item.area_sqm) * 10) / 10 : null);
+    if (sqmVal) {
+      sqmBadge.textContent = `${Number(sqmVal).toLocaleString()} ${curr === "PLN" ? "zł/m²" : curr + "/m²"}`;
+      sqmBadge.style.display = "inline-block";
+    } else {
+      sqmBadge.style.display = "none";
+    }
+
+    const dropBadge = document.getElementById("badge-price-drop");
+    if (Number(item.price_drop || 0) > 0) {
+      const pct = Number(item.price_drop_percent || 0).toFixed(1);
+      dropBadge.textContent = `🔥 Снижение цены: -${Number(item.price_drop).toLocaleString()} ${curr} (-${pct}%)`;
+      dropBadge.style.display = "block";
+    } else {
+      dropBadge.style.display = "none";
+    }
+
+    const scamBanner = document.getElementById("scam-banner");
+    const scamWarns = Array.isArray(item.scam_warnings) ? item.scam_warnings : [];
+    if (scamWarns.length > 0) {
+      scamBanner.textContent = "🛡️ Безопасность: " + scamWarns.join("; ");
+      scamBanner.style.display = "block";
+    } else {
+      scamBanner.style.display = "none";
+    }
+
+    document.getElementById("tag-renovation").textContent = item.renovation_grade ? `✨ ${item.renovation_grade}` : "Standard";
+    document.getElementById("tag-supermarket").textContent = item.supermarket_name ? `🛒 ${item.supermarket_name} (${Math.round(item.supermarket_walk_min || 5)} мин)` : "🛒 Рядом";
+    const carM = Math.round(item.center_duration_min || 18);
+    const transM = Math.round(item.transit_duration_min || (carM * 1.4 + 4));
+    document.getElementById("tag-commute").textContent = `🚗 ${carM} мин | 🚌 ${transM} мин`;
+    document.getElementById("tag-pets").textContent = `🐾 ${item.pet_policy || "Unknown"}`;
+    const hazards = item.hazard_flags && item.hazard_flags !== "None" && item.hazard_flags !== "Not Evaluated" ? `⚠️ ${item.hazard_flags}` : `🌿 Парков: ${item.parks_count || 0}`;
+    document.getElementById("tag-hazards").textContent = hazards;
+    document.getElementById("tag-flags").textContent = `${(item.deal_type || "rent").toUpperCase()} / ${item.property_type || "apartment"}`;
+    document.getElementById("ai-summary").textContent = item.ai_summary || item.description || "";
+
+    const score = Number(item.suitability_score || 0);
+    const scoreBadge = document.getElementById("score-badge");
+    scoreBadge.textContent = `AI Score: ${score}/100`;
+    scoreBadge.className = "score-badge " + (score >= 80 ? "score-high" : score >= 60 ? "score-med" : "score-low");
+
+    const safeLink = API.sanitizeUrl(item.url);
+    document.getElementById("btn-seller-link").href = safeLink;
+
+    const isItaly = curr === "EUR" || String(item.country || "").toLowerCase().includes("ital");
+    const tenantName = document.getElementById("tenant-name").value.trim() || "Kirill";
+    const people = document.getElementById("people-count").value || 1;
+    const moveDate = document.getElementById("move-in-date").value.trim() || "ASAP";
+    document.getElementById("outreach-text").value = isItaly
+      ? `Buongiorno!\nMi chiamo ${tenantName} (${people} pers.). Ho visto il Suo annuncio "${item.title || "appartamento"}". Sarei interessato a fissare una visita (${moveDate}).\nCordiali saluti!`
+      : `Dzień dobry!\nNazywam się ${tenantName} (${people} os.). Zauważyłem Państwa ogłoszenie "${item.title || "mieszkanie"}". Czy moglibyśmy umówić się na oglądanie (${moveDate})?\nPozdrawiam serdecznie!`;
+
+    activePhotos = Array.isArray(item.photos) && item.photos.length > 0
+      ? item.photos
+      : ["https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800"];
+    currentSlide = 0;
+    const wrapper = document.getElementById("slides-wrapper");
+    wrapper.innerHTML = "";
+    activePhotos.forEach((src, i) => {
+      const img = document.createElement("img");
+      img.src = API.sanitizeUrl(src);
+      img.className = "carousel-slide" + (i === 0 ? " active" : "");
+      img.alt = `Photo ${i + 1}`;
+      wrapper.appendChild(img);
+    });
+    updatePhotoCounter();
+  }
+
+  function updatePhotoCounter() {
+    document.getElementById("carousel-counter").textContent = `Фото ${currentSlide + 1} / ${activePhotos.length || 1}`;
+  }
+
+  function nextSlide() {
+    const slides = document.querySelectorAll("#panel-feed .carousel-slide");
+    if (slides.length <= 1) return;
+    slides[currentSlide].classList.remove("active");
+    currentSlide = (currentSlide + 1) % slides.length;
+    slides[currentSlide].classList.add("active");
+    updatePhotoCounter();
+  }
+
+  function prevSlide() {
+    const slides = document.querySelectorAll("#panel-feed .carousel-slide");
+    if (slides.length <= 1) return;
+    slides[currentSlide].classList.remove("active");
+    currentSlide = (currentSlide - 1 + slides.length) % slides.length;
+    slides[currentSlide].classList.add("active");
+    updatePhotoCounter();
+  }
+
+  function copyOutreachMessage(onDone) {
+    const txt = document.getElementById("outreach-text").value;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => {
+        showToast("✅ Текст скопирован!");
+        if (onDone) onDone();
+      }).catch(() => {
+        showToast("✅ Текст готов в поле");
+        if (onDone) onDone();
+      });
+    } else {
+      showToast("✅ Текст готов");
+      if (onDone) onDone();
+    }
+  }
+
+  async function handleCardChoice(action) {
+    const item = filteredListings[currentListingIdx];
+    if (!item) return;
+    const lid = item.composite_id || item.id;
+
+    if (action === "seller") {
+      copyOutreachMessage(() => {
+        const u = API.sanitizeUrl(item.url);
+        if (u !== "#") {
+          if (tg && tg.openLink) tg.openLink(u);
+          else window.open(u, "_blank");
+        }
+      });
+      return;
+    }
+
+    if (action === "fav") {
+      try { await API.setDecision(lid, "wishlist"); } catch (_) {}
+      saveLocalWishlist(item);
+      showToast("❤️ Сохранено в избранное!");
+      loadWishlist();
+    } else if (action === "pass") {
+      try { await API.setDecision(lid, "archived"); } catch (_) {}
+      allListings = allListings.filter((x) => (x.composite_id || x.id) !== lid);
+      applyFeedFilter();
+      showToast("👎 Скрыто в архив");
+    }
+  }
+
+  function saveLocalWishlist(item) {
+    try {
+      const items = JSON.parse(localStorage.getItem("rentsearch_wishlist") || "[]");
+      const id = item.composite_id || item.id;
+      if (!items.some((x) => (x.composite_id || x.id) === id)) {
+        items.unshift(item);
+        localStorage.setItem("rentsearch_wishlist", JSON.stringify(items));
+      }
+    } catch (_) {}
+  }
+
+  async function loadWishlist() {
+    let items = [];
+    try {
+      const res = await API.getWishlist();
+      if (Array.isArray(res.listings)) items = res.listings;
+      else if (Array.isArray(res.items)) items = res.items;
+    } catch (_) {}
+
+    if (items.length === 0) {
+      try {
+        items = JSON.parse(localStorage.getItem("rentsearch_wishlist") || "[]");
+      } catch (_) {}
+    }
+
+    document.getElementById("wishlist-count").textContent = items.length;
+    const container = document.getElementById("wishlist-container");
+    if (!items.length) {
+      container.innerHTML = `<div class="card" style="text-align:center;color:var(--muted);">❤️ Пока пусто. Нажимайте «❤️ В избр.» на карточках.</div>`;
+      return;
+    }
+    container.innerHTML = items.map((it) => {
+      const curr = API.escapeHtml(it.currency || "PLN");
+      const price = Number(it.true_monthly_cost || it.effective_price || it.price_pln || it.price_eur || 0).toLocaleString();
+      const link = API.escapeHtml(API.sanitizeUrl(it.url));
+      return `
+        <div class="list-item">
+          <div class="list-header">
+            <div style="font-weight:700;font-size:14px;">${API.escapeHtml(it.title || "Квартира")}</div>
+            <div style="font-weight:800;color:#60a5fa;white-space:nowrap;">${price} ${curr}</div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">
+            📍 ${API.escapeHtml(it.city || "")} | 🚗 ~${Math.round(it.center_duration_min || 18)} мин | 🚌 ~${Math.round(it.transit_duration_min || 28)} мин
+          </div>
+          <div style="display:flex;gap:8px;">
+            <a class="btn-secondary" style="flex:1;text-align:center;text-decoration:none;" href="${link}" target="_blank" rel="noopener noreferrer">🔗 На сайт</a>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // --- Leaflet Polygon Map ---
+  function updatePolygonInfo() {
+    const info = document.getElementById("polygon-info");
+    if (!info) return;
+    if (polygonPoints.length === 0) info.textContent = "Кликните по карте, чтобы добавить точки";
+    else if (polygonPoints.length < 3) info.textContent = `Точек: ${polygonPoints.length} (нужно минимум 3)`;
+    else info.textContent = `Полигон: ${polygonPoints.length} вершин (точки можно перетаскивать)`;
+  }
+
+  function redrawPolygon() {
+    if (!map || typeof L === "undefined") return;
+    if (polygonLayer) { map.removeLayer(polygonLayer); polygonLayer = null; }
+    if (polygonPoints.length >= 3) {
+      polygonLayer = L.polygon(polygonPoints, { color: "#3b82f6", fillColor: "#3b82f6", fillOpacity: 0.25, weight: 2 }).addTo(map);
+    }
+    updatePolygonInfo();
+  }
+
+  function addVertex(lat, lng) {
+    if (!map || typeof L === "undefined") return;
+    polygonPoints.push([lat, lng]);
+    const marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+    markers.push(marker);
+    marker.on("drag", (e) => {
+      const idx = markers.indexOf(marker);
+      if (idx !== -1) { polygonPoints[idx] = [e.latlng.lat, e.latlng.lng]; redrawPolygon(); }
+    });
+    marker.on("click", (e) => {
+      if (L.DomEvent) L.DomEvent.stopPropagation(e);
+      const idx = markers.indexOf(marker);
+      if (idx !== -1) { map.removeLayer(marker); markers.splice(idx, 1); polygonPoints.splice(idx, 1); redrawPolygon(); }
+    });
+    redrawPolygon();
+  }
+
+  function clearPolygon() {
+    markers.forEach((m) => { if (map && m) map.removeLayer(m); });
+    markers = [];
+    if (polygonLayer && map) { map.removeLayer(polygonLayer); polygonLayer = null; }
+    polygonPoints = [];
+    updatePolygonInfo();
+  }
+
+  function recenterMap() {
+    if (!map) return;
+    const city = document.getElementById("city-select").value || "warsaw";
+    map.setView(CITY_COORDS[city] || CITY_COORDS.warsaw, city === "all" ? 6 : 12);
+  }
+
+  function initMap() {
+    if (typeof L === "undefined" || map) return;
+    const city = document.getElementById("city-select").value || "warsaw";
+    map = L.map("map").setView(CITY_COORDS[city] || CITY_COORDS.warsaw, city === "all" ? 6 : 12);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 19,
+      attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), TomTom'
+    }).addTo(map);
+    map.on("click", (e) => addVertex(e.latlng.lat, e.latlng.lng));
+  }
+
+  function onCityChange() {
+    const city = document.getElementById("city-select").value;
+    const curr = city === "venezia" ? "EUR" : "PLN";
+    document.getElementById("curr-label-1").textContent = curr;
+    document.getElementById("curr-label-2").textContent = curr;
+    recenterMap();
+  }
+
+  function applyPreferencesToForm(prefs) {
+    if (!prefs) return;
+    if (prefs.city) { document.getElementById("city-select").value = prefs.city; onCityChange(); }
+    if (prefs.deal_type) document.getElementById("deal-type-select").value = prefs.deal_type;
+    if (prefs.property_type) document.getElementById("property-type-select").value = prefs.property_type;
+    if (prefs.min_price != null) document.getElementById("min-price").value = prefs.min_price;
+    if (prefs.max_price != null) document.getElementById("max-price").value = prefs.max_price;
+    if (prefs.pets_required != null) document.getElementById("pets-switch").checked = Boolean(prefs.pets_required);
+    if (prefs.tenant_name) document.getElementById("tenant-name").value = prefs.tenant_name;
+    if (prefs.people_count) document.getElementById("people-count").value = prefs.people_count;
+    if (prefs.move_in_date) document.getElementById("move-in-date").value = prefs.move_in_date;
+    if (prefs.schedule_interval_hours != null) {
+      const s = document.querySelector(`input[name="schedule"][value="${prefs.schedule_interval_hours}"]`);
+      if (s) s.checked = true;
+    }
+    if (Array.isArray(prefs.boundary_polygon) && prefs.boundary_polygon.length >= 3) {
+      initMap();
+      clearPolygon();
+      prefs.boundary_polygon.forEach((pt) => addVertex(Number(pt[0]), Number(pt[1])));
+      const settingsPanel = document.getElementById("panel-settings");
+      if (polygonLayer && map && settingsPanel && settingsPanel.classList.contains("active")) {
+        try { map.fitBounds(polygonLayer.getBounds(), { padding: [20, 20], maxZoom: 14 }); } catch (_) {}
+      }
+    }
+  }
+
+  async function saveSettings() {
+    const city = document.getElementById("city-select").value;
+    const payload = {
+      action: "save_settings",
+      city,
+      deal_type: document.getElementById("deal-type-select").value,
+      property_type: document.getElementById("property-type-select").value,
+      country: city === "venezia" ? "italy" : "poland",
+      currency: city === "venezia" ? "EUR" : "PLN",
+      min_price: parseFloat(document.getElementById("min-price").value) || null,
+      max_price: parseFloat(document.getElementById("max-price").value) || null,
+      max_commute_min: parseFloat(document.querySelector('input[name="commute"]:checked')?.value || 30),
+      max_supermarket_walk_min: parseFloat(document.querySelector('input[name="market"]:checked')?.value || 10),
+      pets_required: document.getElementById("pets-switch").checked,
+      schedule_interval_hours: parseInt(document.querySelector('input[name="schedule"]:checked')?.value || 2, 10),
+      tenant_name: document.getElementById("tenant-name").value.trim() || "Kirill",
+      people_count: parseInt(document.getElementById("people-count").value, 10) || 1,
+      move_in_date: document.getElementById("move-in-date").value.trim() || "ASAP",
+      boundary_polygon: polygonPoints.length >= 3 ? polygonPoints.map((p) => [Number(p[0].toFixed(6)), Number(p[1].toFixed(6))]) : null,
+    };
+
+    try {
+      await API.savePreferences(payload);
+      showToast("✅ Настройки сохранены!");
+    } catch (e) {
+      showToast("⚠️ Ошибка сохранения: " + e.message);
+    }
+
+    if (tg && tg.sendData) {
+      try { tg.sendData(JSON.stringify(payload)); } catch (_) {}
+    }
+  }
+
+  // --- Admin Panel ---
+  async function loadAdminUsers() {
+    const container = document.getElementById("admin-users-list");
+    try {
+      const res = await API.getAdminUsers();
+      const users = Array.isArray(res.user_list)
+        ? res.user_list
+        : (Array.isArray(res.users) ? res.users : []);
+      if (!users.length) {
+        container.innerHTML = `<div style="color:var(--muted);font-size:13px;">Список пользователей пуст.</div>`;
+        return;
+      }
+      container.innerHTML = users.map((u) => {
+        const uid = API.escapeHtml(u.chat_id || u.user_id || "");
+        const st = String(u.status || "pending").toLowerCase();
+        const badgeCls = st === "active" ? "status-active" : (st === "banned" ? "status-banned" : "status-pending");
+        const uname = u.username ? ` (@${API.escapeHtml(String(u.username).replace(/^@/, ""))})` : "";
+        return `
+          <div class="list-item">
+            <div class="list-header">
+              <div><code>${uid}</code>${uname}</div>
+              <span class="status-tag ${badgeCls}">${API.escapeHtml(st)}</span>
+            </div>
+            <div style="font-size:11px;color:var(--muted);margin-bottom:8px;">Запросов: ${Number(u.request_count || 0)}</div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-primary" style="flex:1;padding:7px;font-size:12px;" onclick="setUserStatus('${uid}','active')">✅ Одобрить</button>
+              <button class="btn-secondary" style="flex:1;padding:7px;font-size:12px;color:#fca5a5;" onclick="setUserStatus('${uid}','banned')">⛔ Бан</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    } catch (e) {
+      container.innerHTML = `<div style="color:#fca5a5;font-size:13px;">Нет доступа к админке: ${API.escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  async function setUserStatus(targetId, status) {
+    try {
+      await API.setAdminUserStatus(targetId, status);
+      showToast(`Статус ${targetId} -> ${status}`);
+      loadAdminUsers();
+    } catch (e) {
+      showToast("⚠️ " + e.message);
+    }
+  }
+
+  async function triggerBackgroundScan() {
+    const city = document.getElementById("city-select").value || "all";
+    try {
+      const res = await API.triggerScan(city);
+      showToast(res.message || "🔍 Скан запущен!");
+    } catch (e) {
+      showToast("⚠️ " + e.message);
+    }
+  }
+
+  async function bootstrapApp() {
+    document.getElementById("mode-pill").textContent = API.getModeLabel();
+    const user = API.getTelegramUser();
+    if (user.chat_id !== "741845719") {
+      document.getElementById("tab-admin").classList.add("hidden");
+    }
+
+    try {
+      const prefRes = await API.getPreferences();
+      if (prefRes && prefRes.preferences) applyPreferencesToForm(prefRes.preferences);
+    } catch (_) {}
+
+    try {
+      const listRes = await API.getListings({ limit: 50 });
+      if (Array.isArray(listRes.listings)) {
+        allListings = listRes.listings;
+      }
+    } catch (_) {}
+
+    if (allListings.length === 0) {
+      allListings = [{
+        id: "demo_1",
+        city: "Warszawa",
+        country: "Poland",
+        source: "demo",
+        title: "Jasne 2-pokojowe mieszkanie, Śródmieście",
+        price_pln: 3800,
+        admin_fee: 750,
+        true_monthly_cost: 4670,
+        area_sqm: 48,
+        deal_type: "rent",
+        property_type: "apartment",
+        currency: "PLN",
+        center_duration_min: 12,
+        transit_duration_min: 22,
+        supermarket_name: "Biedronka",
+        supermarket_walk_min: 3,
+        renovation_grade: "Modern",
+        pet_policy: "Allowed",
+        suitability_score: 85,
+        ai_summary: "Демо-карточка. Запустите скрапер или подключите облачный API.",
+        url: "https://rentsearch.local",
+      }];
+    }
+
+    applyFeedFilter();
+    loadWishlist();
+
+    const hash = window.location.hash.replace(/^#/, "");
+    if (hash === "wishlist") switchTab("wishlist");
+    else if (hash === "settings") switchTab("settings");
+    else if (hash === "admin") switchTab("admin");
+  }
+
+  window.addEventListener("DOMContentLoaded", bootstrapApp);
+</script>
+
+</body>
+</html>

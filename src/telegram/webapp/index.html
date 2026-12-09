@@ -1,0 +1,1053 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>RentSearch — Карточка жилья и Избранное</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏠</text></svg>">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="./cloud-config.js"></script>
+  <script src="./api-bridge.js"></script>
+  <style>
+    :root {
+      --bg-color: var(--tg-theme-bg-color, #0f172a);
+      --text-color: var(--tg-theme-text-color, #f8fafc);
+      --card-bg: var(--tg-theme-secondary-bg-color, #1e293b);
+      --primary: var(--tg-theme-button-color, #2563eb);
+      --primary-text: var(--tg-theme-button-text-color, #ffffff);
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --muted: #94a3b8;
+      --border: #334155;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      padding: 12px;
+      padding-bottom: 90px;
+    }
+
+    .container {
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    /* Navigation Tabs */
+    .nav-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      background: var(--card-bg);
+      padding: 6px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+    }
+
+    .nav-tab {
+      flex: 1;
+      padding: 10px;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 700;
+      border-radius: 10px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+
+    .nav-tab.active {
+      background: var(--primary);
+      color: var(--primary-text);
+    }
+
+    .badge {
+      background: rgba(255, 255, 255, 0.2);
+      padding: 2px 7px;
+      border-radius: 10px;
+      font-size: 11px;
+    }
+
+    .view-panel {
+      display: none;
+    }
+
+    .view-panel.active {
+      display: block;
+    }
+
+    /* Carousel */
+    .carousel-container {
+      position: relative;
+      width: 100%;
+      height: 280px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #000;
+      margin-bottom: 14px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+
+    .carousel-slide {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+
+    .carousel-slide.active {
+      display: block;
+    }
+
+    .carousel-btn {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      background: rgba(15, 23, 42, 0.65);
+      color: #fff;
+      border: none;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(4px);
+    }
+
+    .carousel-btn.prev { left: 10px; }
+    .carousel-btn.next { right: 10px; }
+
+    .carousel-counter {
+      position: absolute;
+      bottom: 10px;
+      right: 12px;
+      background: rgba(0,0,0,0.65);
+      color: #fff;
+      padding: 3px 9px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* Score Badge */
+    .score-badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-weight: 700;
+      font-size: 13px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+    }
+    .score-high { background: #059669; color: #fff; }
+    .score-med { background: #d97706; color: #fff; }
+    .score-low { background: #dc2626; color: #fff; }
+
+    /* Card Details */
+    .card {
+      background: var(--card-bg);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+    }
+
+    .title {
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.3;
+      margin-bottom: 8px;
+    }
+
+    .location {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* Price breakdown */
+    .price-box {
+      background: rgba(37, 99, 235, 0.1);
+      border: 1px solid rgba(37, 99, 235, 0.3);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+
+    .price-main {
+      font-size: 22px;
+      font-weight: 800;
+      color: #60a5fa;
+      margin-bottom: 4px;
+    }
+
+    .price-sub {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .badge-sqm {
+      background: rgba(96, 165, 250, 0.15);
+      color: #93c5fd;
+      border: 1px solid rgba(96, 165, 250, 0.3);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .badge-price-drop {
+      background: rgba(239, 68, 68, 0.15);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Tags Grid */
+    .tags-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .tag-item {
+      background: rgba(255, 255, 255, 0.04);
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .tag-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 2px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .tag-val {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    /* Outreach Message Section */
+    .outreach-section {
+      background: var(--card-bg);
+      border-radius: 16px;
+      padding: 16px;
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+
+    .section-header {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .outreach-textarea {
+      width: 100%;
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid var(--border);
+      color: var(--text-color);
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 13px;
+      line-height: 1.4;
+      resize: none;
+      height: 110px;
+      margin-bottom: 10px;
+    }
+
+    /* Copy Button */
+    .btn-copy {
+      width: 100%;
+      background: #0284c7;
+      color: #fff;
+      border: none;
+      padding: 12px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.2s;
+    }
+
+    .btn-copy:active {
+      transform: scale(0.98);
+      background: #0369a1;
+    }
+
+    .btn-copy.copied {
+      background: var(--success);
+    }
+
+    /* Action Bar (Fixed Bottom) */
+    .action-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(12px);
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 10px;
+      max-width: 632px;
+      margin: 0 auto;
+      z-index: 100;
+    }
+
+    .btn-action {
+      flex: 1;
+      padding: 14px;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 700;
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .btn-pass {
+      background: rgba(239, 68, 68, 0.15);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+
+    .btn-pass:active { background: rgba(239, 68, 68, 0.3); }
+
+    .btn-fav {
+      background: rgba(236, 72, 153, 0.2);
+      color: #f472b6;
+      border: 1px solid rgba(236, 72, 153, 0.4);
+    }
+
+    .btn-fav:active { background: rgba(236, 72, 153, 0.35); }
+
+    .btn-seller {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-seller:active { opacity: 0.9; }
+
+    .btn-external {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      padding: 14px 18px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Wishlist View Styles */
+    .wishlist-empty {
+      background: var(--card-bg);
+      border-radius: 16px;
+      padding: 32px 16px;
+      text-align: center;
+      border: 1px dashed var(--border);
+      color: var(--muted);
+      margin-top: 20px;
+    }
+
+    .wishlist-item {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .wishlist-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .wishlist-title {
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--text-color);
+    }
+
+    .wishlist-price {
+      font-size: 15px;
+      font-weight: 800;
+      color: #60a5fa;
+      white-space: nowrap;
+    }
+
+    .wishlist-commute {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .wishlist-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .btn-wishlist-action {
+      flex: 1;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-color);
+      text-decoration: none;
+    }
+
+    .btn-wishlist-action.primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .btn-wishlist-action.danger {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.3);
+      background: rgba(239, 68, 68, 0.1);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-100px);
+      background: #10b981;
+      color: #fff;
+      padding: 10px 20px;
+      border-radius: 30px;
+      font-weight: 600;
+      font-size: 13px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+      transition: transform 0.3s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+      z-index: 1000;
+    }
+
+    .toast.show {
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+<div class="toast" id="toast">✅ Текст скопирован в буфер обмена!</div>
+
+<div class="container">
+  <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+    <a href="./app.html" style="font-size:12px;color:#93c5fd;text-decoration:none;font-weight:600;">🚀 Полное приложение Mini App 2.0 →</a>
+  </div>
+  <!-- Dual-View Tab Bar -->
+  <div class="nav-tabs">
+    <button class="nav-tab active" id="tab-card" onclick="switchView('card')">
+      🏠 Карточка
+    </button>
+    <button class="nav-tab" id="tab-wishlist" onclick="switchView('wishlist')">
+      ❤️ Избранное <span class="badge" id="wishlist-count">0</span>
+    </button>
+  </div>
+
+  <!-- VIEW 1: Apartment Card -->
+  <div id="view-card" class="view-panel active">
+    <!-- Carousel -->
+    <div class="carousel-container" id="carousel">
+      <div id="slides-wrapper">
+        <img src="https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800" class="carousel-slide active" alt="Property">
+      </div>
+      <div class="score-badge score-high" id="score-badge">AI Score: 85/100</div>
+      <button class="carousel-btn prev" onclick="prevSlide()">&#10094;</button>
+      <button class="carousel-btn next" onclick="nextSlide()">&#10095;</button>
+      <div class="carousel-counter" id="carousel-counter">1 / 1</div>
+    </div>
+
+    <!-- Header Details -->
+    <div class="card">
+      <h1 class="title" id="listing-title">Jasne 2-pokojowe mieszkanie, Śródmieście</h1>
+      <div class="location" id="listing-location">📍 Warszawa, Śródmieście</div>
+
+      <!-- Price Breakdown -->
+      <div class="price-box">
+        <div style="display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 4px;">
+          <div class="price-main" id="price-total">4 670 PLN / мес</div>
+          <span class="badge badge-sqm" id="badge-sqm">93.4 zł/m²</span>
+        </div>
+        <div class="badge badge-price-drop" id="badge-price-drop" style="display: none;">🔥 Снижение цены: -0 PLN (-0%)</div>
+        <div class="price-sub" id="price-breakdown">
+          <span>Аренда: 3 800 PLN</span> • 
+          <span>Чинш: 750 PLN</span> • 
+          <span>Медиа: ~120 PLN</span>
+        </div>
+      </div>
+
+      <!-- Key Metrics Grid -->
+      <div class="tags-grid">
+        <div class="tag-item">
+          <div class="tag-label">Ремонт (AI Vision)</div>
+          <div class="tag-val" id="tag-renovation">✨ Modern</div>
+        </div>
+        <div class="tag-item">
+          <div class="tag-label">Супермаркет пешком</div>
+          <div class="tag-val" id="tag-supermarket">🛒 Biedronka (3 мин)</div>
+        </div>
+        <div class="tag-item">
+          <div class="tag-label">Время в пути (Авто / Транспорт)</div>
+          <div class="tag-val" id="tag-commute">🚗 12 мин | 🚌 22 мин</div>
+        </div>
+        <div class="tag-item">
+          <div class="tag-label">Животные</div>
+          <div class="tag-val" id="tag-pets">🐾 Разрешены</div>
+        </div>
+        <div class="tag-item">
+          <div class="tag-label">Окружение / Риски</div>
+          <div class="tag-val" id="tag-hazards">🌿 Чистая зона (4 парка)</div>
+        </div>
+        <div class="tag-item">
+          <div class="tag-label">Особенности</div>
+          <div class="tag-val" id="tag-flags">Brak obostrzeń</div>
+        </div>
+      </div>
+
+      <!-- AI Summary -->
+      <div style="font-size: 13px; color: var(--muted); line-height: 1.4;" id="ai-summary">
+        Brak istotnych obostrzeń. Cicha okolica, balkon na południe.
+      </div>
+    </div>
+
+    <!-- Landlord Outreach Message Generator -->
+    <div class="outreach-section">
+      <div class="section-header">
+        <span>✉️ Сообщение арендодателю (готов к отправке):</span>
+      </div>
+      <textarea class="outreach-textarea" id="outreach-text" readonly></textarea>
+      <button class="btn-copy" id="btn-copy" onclick="copyOutreachMessage()">
+        <span>📋 Скопировать сообщение для продавца</span>
+      </button>
+    </div>
+
+    <!-- Bottom Action Bar (2x2 actions) -->
+    <div class="action-bar">
+      <button class="btn-action btn-pass" onclick="handleChoice('pass')" title="Скрыть в архив">
+        <span>👎 Пропустить</span>
+      </button>
+      <button class="btn-action btn-fav" onclick="handleChoice('fav')" title="Сохранить в избранное">
+        <span>❤️ В избранное</span>
+      </button>
+      <button class="btn-action btn-seller" onclick="handleChoice('seller')" title="Скопировать текст и написать продавцу">
+        <span>💬 Продавцу</span>
+      </button>
+      <a class="btn-external" id="btn-seller-link" href="#" target="_blank" title="Осмотреть на сайте">
+        <span>🔗</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- VIEW 2: Wishlist -->
+  <div id="view-wishlist" class="view-panel">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <h2 style="font-size: 18px; font-weight: 700;">❤️ Сохранённые квартиры</h2>
+      <button onclick="clearWishlist()" style="background: none; border: none; color: var(--danger); font-size: 12px; cursor: pointer;">Очистить всё</button>
+    </div>
+
+    <div id="wishlist-container">
+      <div class="wishlist-empty" id="wishlist-empty">
+        ❤️ Ваш список избранного пуст.<br><br>
+        Нажимайте кнопку <b>«❤️ В избранное»</b> на карточках квартир, чтобы сохранять их для сравнения.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let currentSlide = 0;
+  let photos = [];
+  let listingUrl = "#";
+  let currentListingData = null;
+
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function sanitizeUrl(url) {
+    const s = String(url == null ? "" : url).trim();
+    if (/^https?:\/\//i.test(s)) return s;
+    return "#";
+  }
+
+  // Initialize Telegram WebApp if available
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.expand();
+    tg.enableClosingConfirmation();
+  }
+
+  // Dual-view tab switcher
+  function switchView(viewName) {
+    const cardPanel = document.getElementById("view-card");
+    const wishlistPanel = document.getElementById("view-wishlist");
+    const tabCard = document.getElementById("tab-card");
+    const tabWishlist = document.getElementById("tab-wishlist");
+
+    if (viewName === "wishlist") {
+      cardPanel.classList.remove("active");
+      wishlistPanel.classList.add("active");
+      tabCard.classList.remove("active");
+      tabWishlist.classList.add("active");
+      renderWishlist();
+    } else {
+      wishlistPanel.classList.remove("active");
+      cardPanel.classList.add("active");
+      tabWishlist.classList.remove("active");
+      tabCard.classList.add("active");
+    }
+  }
+
+  // Parse Listing Data from URL hash / query
+  function loadListingData() {
+    try {
+      const hash = window.location.hash.substring(1);
+      const search = window.location.search.substring(1);
+
+      if (hash === "wishlist" || new URLSearchParams(search).get("view") === "wishlist") {
+        switchView("wishlist");
+      }
+
+      const queryStr = hash !== "wishlist" ? hash : search;
+      let data = {};
+      if (queryStr) {
+        const decoded = decodeURIComponent(queryStr);
+        if (decoded.startsWith("{") && decoded.endsWith("}")) {
+          data = JSON.parse(decoded);
+        } else {
+          const params = new URLSearchParams(queryStr);
+          for (const [k, v] of params.entries()) {
+            try { data[k] = JSON.parse(v); } catch(e) { data[k] = v; }
+          }
+        }
+      }
+
+      if (data && Object.keys(data).length > 0 && (data.title || data.price_pln || data.price_eur || data.effective_price)) {
+        currentListingData = data;
+        applyData(data);
+      } else {
+        // Fallback default while checking local MiniApp API for real SQLite listing
+        currentListingData = {
+          title: "Jasne 2-pokojowe mieszkanie, Śródmieście",
+          city: "Warszawa",
+          price_pln: 3800,
+          admin_fee: 750,
+          true_monthly_cost: 4670,
+          currency: "PLN",
+          center_duration_min: 12,
+          transit_duration_min: 22,
+          renovation_grade: "Modern",
+          supermarket_name: "Biedronka",
+          supermarket_walk_min: 3,
+          pet_policy: "Allowed",
+          hazard_flags: "None",
+          ai_summary: "Cicha okolica, balkon na południe.",
+          url: "https://rentsearch.local"
+        };
+        applyData(currentListingData);
+
+        const candidateId = (hash && hash !== "wishlist" && !hash.includes("=")) ? decodeURIComponent(hash) : "";
+        if (typeof fetch === "function") {
+          const apiUrl = candidateId ? `/api/listings?id=${encodeURIComponent(candidateId)}` : "/api/listings?limit=1";
+          fetch(apiUrl)
+            .then(r => r.ok ? r.json() : null)
+            .then(res => {
+              const item = res?.listing || (Array.isArray(res?.listings) && res.listings[0]);
+              if (item && item.title) {
+                currentListingData = item;
+                applyData(item);
+              }
+            })
+            .catch(() => {});
+        }
+      }
+
+      updateWishlistCountBadge();
+    } catch (e) {
+      console.warn("Failed to load listing data from URL parameters:", e);
+    }
+  }
+
+  function applyData(data) {
+    if (!data || Object.keys(data).length === 0) return;
+
+    if (data.title) document.getElementById("listing-title").textContent = data.title;
+    if (data.city) document.getElementById("listing-location").textContent = `📍 ${data.city} ${data.district ? "• " + data.district : ""}`;
+    
+    // Price
+    const curr = data.currency || (data.country === "Italy" ? "EUR" : "PLN");
+    const total = data.true_monthly_cost || data.effective_price || data.price_pln || data.price_eur || 0;
+    if (total) {
+      document.getElementById("price-total").textContent = `${Number(total).toLocaleString()} ${curr} / мес`;
+    }
+    
+    const base = data.price_pln || data.price_eur || data.effective_price || 0;
+    const admin = data.admin_fee || 0;
+    document.getElementById("price-breakdown").innerHTML = `
+      <span>Аренда: ${Number(base).toLocaleString()} ${curr}</span> • 
+      <span>Чинш/сборы: ${Number(admin).toLocaleString()} ${curr}</span>
+    `;
+
+    // Price per m² badge
+    const sqmBadge = document.getElementById("badge-sqm");
+    if (sqmBadge) {
+      const sqmVal = data.price_per_sqm || ((data.area_sqm && data.area_sqm > 0 && total > 0) ? Math.round((total / data.area_sqm) * 10) / 10 : null);
+      if (sqmVal && Number(sqmVal) > 0) {
+        const sqmUnit = curr === "PLN" ? "zł/m²" : `${curr}/м²`;
+        sqmBadge.textContent = `${Number(sqmVal).toLocaleString()} ${sqmUnit}`;
+        sqmBadge.style.display = "inline-block";
+      } else {
+        sqmBadge.style.display = "none";
+      }
+    }
+
+    // Price drop banner
+    const dropBadge = document.getElementById("badge-price-drop");
+    if (dropBadge) {
+      const dropAmt = Number(data.price_drop || 0);
+      const dropPct = Number(data.price_drop_percent || 0);
+      if (dropAmt > 0) {
+        const pctStr = Number.isInteger(dropPct) ? `${dropPct}%` : `${dropPct.toFixed(1)}%`;
+        dropBadge.textContent = `🔥 Снижение цены: -${dropAmt.toLocaleString()} ${curr} (-${pctStr})`;
+        dropBadge.style.display = "flex";
+      } else {
+        dropBadge.style.display = "none";
+      }
+    }
+
+    // Tags
+    if (data.renovation_grade) document.getElementById("tag-renovation").textContent = `✨ ${data.renovation_grade}`;
+    if (data.supermarket_name) {
+      const walk = data.supermarket_walk_min ? `(${data.supermarket_walk_min} мин)` : "";
+      document.getElementById("tag-supermarket").textContent = `🛒 ${data.supermarket_name} ${walk}`;
+    }
+
+    // Commute: Car and Public Transit
+    const carMin = data.center_duration_min || 15;
+    const transMin = data.transit_duration_min || Math.round(carMin * 1.4 + 4);
+    document.getElementById("tag-commute").textContent = `🚗 ${carMin} мин | 🚌 ${transMin} мин`;
+
+    if (data.pet_policy) document.getElementById("tag-pets").textContent = `🐾 ${data.pet_policy}`;
+    if (data.hazard_flags) {
+      document.getElementById("tag-hazards").textContent = data.hazard_flags === "None" ? "🌿 Чистая зона" : `⚠️ ${data.hazard_flags}`;
+    }
+    if (data.red_flags) document.getElementById("tag-flags").textContent = data.red_flags;
+    if (data.ai_summary) document.getElementById("ai-summary").textContent = data.ai_summary;
+
+    // Score
+    const score = data.suitability_score || 85;
+    const badge = document.getElementById("score-badge");
+    badge.textContent = `AI Score: ${score}/100`;
+    badge.className = "score-badge " + (score >= 80 ? "score-high" : (score >= 60 ? "score-med" : "score-low"));
+
+    // Photos
+    photos = Array.isArray(data.photos) && data.photos.length > 0 ? data.photos : 
+             (data.photo_url ? [data.photo_url] : []);
+    renderPhotos(photos);
+
+    // Link
+    if (data.url) {
+      listingUrl = data.url;
+      document.getElementById("btn-seller-link").href = data.url;
+    }
+
+    // Outreach Template
+    const template = data.outreach_message || 
+      (data.country === "Italy" || data.currency === "EUR" ? 
+        `Buongiorno!\nHo visto il Suo annuncio per "${data.title || "l'appartamento"}". Vorrei sapere se fosse possibile concordare una visita nei prossimi giorni.\nCordiali saluti!` :
+        `Dzień dobry!\nZauważyłem Państwa ogłoszenie dot. wynajmu: "${data.title || "mieszkania"}". Czy byłaby możliwość umówienia się na obejrzenie w najbliższych dniach?\nPozdrawiam serdecznie!`);
+    document.getElementById("outreach-text").value = template;
+  }
+
+  function renderPhotos(photoList) {
+    const wrapper = document.getElementById("slides-wrapper");
+    if (!photoList || photoList.length === 0) return;
+    wrapper.innerHTML = "";
+    photoList.forEach((src, idx) => {
+      const img = document.createElement("img");
+      img.src = src;
+      img.className = "carousel-slide" + (idx === 0 ? " active" : "");
+      img.alt = `Photo ${idx + 1}`;
+      wrapper.appendChild(img);
+    });
+    updateCounter();
+  }
+
+  function updateCounter() {
+    const total = photos.length || 1;
+    document.getElementById("carousel-counter").textContent = `${currentSlide + 1} / ${total}`;
+  }
+
+  function nextSlide() {
+    const slides = document.querySelectorAll(".carousel-slide");
+    if (slides.length <= 1) return;
+    slides[currentSlide].classList.remove("active");
+    currentSlide = (currentSlide + 1) % slides.length;
+    slides[currentSlide].classList.add("active");
+    updateCounter();
+  }
+
+  function prevSlide() {
+    const slides = document.querySelectorAll(".carousel-slide");
+    if (slides.length <= 1) return;
+    slides[currentSlide].classList.remove("active");
+    currentSlide = (currentSlide - 1 + slides.length) % slides.length;
+    slides[currentSlide].classList.add("active");
+    updateCounter();
+  }
+
+  // Seller Outreach Clipboard Helper
+  function copyOutreachMessage(onSuccess) {
+    const text = document.getElementById("outreach-text").value;
+    const btn = document.getElementById("btn-copy");
+
+    function markSuccess() {
+      showToast("✅ Сообщение скопировано в буфер обмена!");
+      if (btn) {
+        btn.classList.add("copied");
+        btn.innerHTML = "<span>✓ Скопировано!</span>";
+        setTimeout(() => {
+          btn.classList.remove("copied");
+          btn.innerHTML = "<span>📋 Скопировать сообщение для продавца</span>";
+        }, 2500);
+      }
+      if (typeof onSuccess === "function") onSuccess();
+    }
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(markSuccess).catch(() => {
+        fallbackCopy(text);
+        markSuccess();
+      });
+    } else {
+      fallbackCopy(text);
+      markSuccess();
+    }
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.getElementById("outreach-text");
+    ta.select();
+    document.execCommand("copy");
+  }
+
+  function showToast(msg) {
+    const toast = document.getElementById("toast");
+    toast.textContent = msg;
+    toast.classList.add("show");
+    setTimeout(() => { toast.classList.remove("show"); }, 3000);
+  }
+
+  // Card Actions & Buttons
+  function handleChoice(action) {
+    if (action === "seller") {
+      // Copy message to clipboard and open seller link
+      copyOutreachMessage(() => {
+        setTimeout(() => {
+          if (listingUrl && listingUrl !== "#") {
+            if (tg && tg.openLink) {
+              tg.openLink(listingUrl);
+            } else {
+              window.open(listingUrl, "_blank");
+            }
+          }
+        }, 400);
+      });
+      if (tg) {
+        tg.sendData(JSON.stringify({ action: "seller_outreach", url: listingUrl }));
+      }
+    } else if (action === "fav") {
+      saveToWishlist(currentListingData);
+      showToast("❤️ Добавлено в избранное!");
+      if (tg) {
+        tg.sendData(JSON.stringify({ action: "fav", url: listingUrl, id: currentListingData?.id }));
+      }
+    } else if (action === "pass") {
+      showToast("👎 Объявление скрыто в архив");
+      if (tg) {
+        tg.sendData(JSON.stringify({ action: "pass", url: listingUrl, id: currentListingData?.id }));
+        setTimeout(() => { tg.close(); }, 600);
+      }
+    }
+  }
+
+  // Wishlist Storage and Rendering
+  function getWishlistItems() {
+    try {
+      return JSON.parse(localStorage.getItem("rentsearch_wishlist") || "[]");
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function updateWishlistCountBadge() {
+    const items = getWishlistItems();
+    const badge = document.getElementById("wishlist-count");
+    if (badge) badge.textContent = items.length;
+  }
+
+  function saveToWishlist(listing) {
+    if (!listing) return;
+    const items = getWishlistItems();
+    const id = listing.id || listing.composite_id || listing.url || String(Date.now());
+    const existingIdx = items.findIndex(i => (i.id || i.url) === id);
+    if (existingIdx >= 0) {
+      items[existingIdx] = listing;
+    } else {
+      items.unshift(listing);
+    }
+    localStorage.setItem("rentsearch_wishlist", JSON.stringify(items));
+    updateWishlistCountBadge();
+  }
+
+  function removeFromWishlist(idx) {
+    const items = getWishlistItems();
+    items.splice(idx, 1);
+    localStorage.setItem("rentsearch_wishlist", JSON.stringify(items));
+    updateWishlistCountBadge();
+    renderWishlist();
+    showToast("Удалено из избранного");
+  }
+
+  function clearWishlist() {
+    if (confirm("Очистить все сохранённые квартиры?")) {
+      localStorage.removeItem("rentsearch_wishlist");
+      updateWishlistCountBadge();
+      renderWishlist();
+      showToast("Список избранного очищен");
+    }
+  }
+
+  function reopenListing(idx) {
+    const items = getWishlistItems();
+    const item = items[idx];
+    if (item) {
+      currentListingData = item;
+      applyData(item);
+      switchView("card");
+    }
+  }
+
+  function renderWishlist() {
+    const container = document.getElementById("wishlist-container");
+    const items = getWishlistItems();
+    updateWishlistCountBadge();
+
+    if (!items || items.length === 0) {
+      container.innerHTML = `
+        <div class="wishlist-empty" id="wishlist-empty">
+          ❤️ Ваш список избранного пуст.<br><br>
+          Нажимайте кнопку <b>«❤️ В избранное»</b> на карточках квартир, чтобы сохранять их для сравнения.
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = "";
+    items.forEach((it, idx) => {
+      const card = document.createElement("div");
+      card.className = "wishlist-item";
+      const curr = it.currency || (it.country === "Italy" ? "EUR" : "PLN");
+      const cost = it.true_monthly_cost || it.effective_price || it.price_pln || it.price_eur || 0;
+      const car = it.center_duration_min || 15;
+      const trans = it.transit_duration_min || Math.round(car * 1.4 + 4);
+      const title = escapeHtml(it.title || "Квартира");
+      const cityEsc = escapeHtml(it.city || "");
+      const currEsc = escapeHtml(curr);
+      const link = escapeHtml(sanitizeUrl(it.url));
+
+      card.innerHTML = `
+        <div class="wishlist-header">
+          <div class="wishlist-title">${title}</div>
+          <div class="wishlist-price">${Number(cost).toLocaleString()} ${currEsc}</div>
+        </div>
+        <div class="wishlist-commute">
+          📍 ${cityEsc} | 🚗 ~${Number(car)} мин | 🚌 ~${Number(trans)} мин
+        </div>
+        <div class="wishlist-actions">
+          <button class="btn-wishlist-action primary" onclick="reopenListing(${idx})">🔍 Открыть карточку</button>
+          <a class="btn-wishlist-action" href="${link}" target="_blank" rel="noopener noreferrer">🔗 На сайт</a>
+          <button class="btn-wishlist-action danger" onclick="removeFromWishlist(${idx})">🗑️</button>
+        </div>
+      `;
+      container.appendChild(card);
+    });
+  }
+
+  window.addEventListener("DOMContentLoaded", loadListingData);
+</script>
+
+</body>
+</html>

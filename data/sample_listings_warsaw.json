@@ -1,0 +1,143 @@
+[
+  {
+    "id": "sample_wa_01",
+    "source": "sample",
+    "country": "Poland",
+    "city": "Warsaw",
+    "title": "Jasne 2-pokojowe mieszkanie przy Chmielnej, Śródmieście",
+    "url": "https://rentsearch.local/listings/sample_wa_01",
+    "price_pln": 3800.0,
+    "price_eur": null,
+    "admin_fee": 750.0,
+    "area_sqm": 42.0,
+    "rooms": 2,
+    "latitude": 52.2325,
+    "longitude": 21.0115,
+    "description": "Do wynajęcia nowoczesne, 2-pokojowe mieszkanie o powierzchni 42 m² w samym sercu Warszawy przy ul. Chmielnej, tuż obok stacji Metro Centrum i Pałacu Kultury i Nauki. Lokal składa się z przestronnego salonu z aneksem kuchennym, sypialni oraz łazienki z prysznicem. Mieszkanie po generalnym remoncie w 2024 roku, w pełni umeblowane i wyposażone w sprzęt AGD (zmywarka, pralka, piekarnik, płyta indukcyjna, lodówka). Opłaty: czynsz najmu 3800 zł + czynsz administracyjny 750 zł (zawiera zaliczki na ogrzewanie i wodę). Dodatkowo płatny prąd wg zużycia (ok. 120 zł/mies.). Kaucja zwrotna 4500 zł. Zwierzęta są akceptowane (małe psy lub koty po uzgodnieniu). Umowa na minimum 12 miesięcy. Blisko sklepy Biedronka, Żabka, restauracje i Park Saski.",
+    "photos": [
+      "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800",
+      "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800",
+      "https://images.unsplash.com/photo-1484154218962-a197022b5858?w=800"
+    ],
+    "deal_type": "rent",
+    "property_type": "apartment",
+    "created_at": "2026-11-01T10:00:00Z"
+  },
+  {
+    "id": "sample_wa_02",
+    "source": "sample",
+    "country": "Poland",
+    "city": "Warsaw",
+    "title": "Komfortowe 3-pokojowe mieszkanie z balkonem, Stary Mokotów",
+    "url": "https://rentsearch.local/listings/sample_wa_02",
+    "price_pln": 4500.0,
+    "price_eur": null,
+    "admin_fee": 920.0,
+    "area_sqm": 58.5,
+    "rooms": 3,
+    "latitude": 52.2085,
+    "longitude": 21.0182,
+    "description": "Eleganckie mieszkanie 3-pokojowe na Starym Mokotowie przy ul. Puławskiej, 400 metrów od Parku Morskie Oko. Składa się z salonu, dwóch niezależnych sypialni, oddzielnej widnej kuchni, łazienki oraz balkonu z widokiem na zieleń. Budynek z cegły z windą. Wykończenie w wysokim standardzie: dębowy parkiet, klimatyzacja, nowe meble. Koszty: czynsz najmu 4500 zł + czynsz do spółdzielni 920 zł. Media płatne wg liczników (prąd, gaz ok. 180 zł/mies.). Kaucja w wysokości 5500 zł. Wymagana umowa najmu okazjonalnego ze wskazaniem innego lokalu u notariusza (koszt notariusza po stronie najemcy). Bezwzględny zakaz trzymania zwierząt w lokalu. W pobliżu przystanki tramwajowe, Lidl, Biedronka oraz kawiarnie.",
+    "photos": [
+      "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800",
+      "https://images.unsplash.com/photo-1493809842364-78817add7ffb?w=800",
+      "https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=800"
+    ],
+    "deal_type": "rent",
+    "property_type": "apartment",
+    "created_at": "2026-11-02T12:30:00Z"
+  },
+  {
+    "id": "sample_wa_03",
+    "source": "sample",
+    "country": "Poland",
+    "city": "Warsaw",
+    "title": "Nowy apartament przy Rondzie Daszyńskiego, Wola / Browary Warszawskie",
+    "url": "https://rentsearch.local/listings/sample_wa_03",
+    "price_pln": 5200.0,
+    "price_eur": null,
+    "admin_fee": 1050.0,
+    "area_sqm": 64.0,
+    "rooms": 3,
+    "latitude": 52.2302,
+    "longitude": 20.9880,
+    "description": "Nowoczesny apartament w nowej inwestycji przy ul. Prostej, w bezpośrednim sąsiedztwie Ronda Daszyńskiego i Browarów Warszawskich. Mieszkanie składa się z salonu połączonego z aneksem kuchennym, dwóch sypialni, dwóch łazienek oraz loggii. Apartamentowiec z recepcją, monitoringiem i ochroną 24/7. W cenie miejsce postojowe w garażu podziemnym. Wyposażenie premium: sprzęt Miele/Bosch, klimatyzacja multisplit, wideodomofon. Koszt najmu: 5200 zł + czynsz administracyjny 1050 zł. Zaliczka na prąd 150 zł. Kaucja: 7000 zł. Preferowany najem długoterminowy (min. 12 miesięcy). Zwierzęta: do uzgodnienia (wymagane ubezpieczenie OC najemcy). Sklepy Żabka i Biedronka w budynku obok.",
+    "photos": [
+      "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800",
+      "https://images.unsplash.com/photo-1513694203232-719a280e022f?w=800",
+      "https://images.unsplash.com/photo-1484154218962-a197022b5858?w=800"
+    ],
+    "deal_type": "rent",
+    "property_type": "apartment",
+    "created_at": "2026-11-03T15:45:00Z"
+  },
+  {
+    "id": "sample_wa_04",
+    "source": "sample",
+    "country": "Poland",
+    "city": "Warsaw",
+    "title": "Apartament 3-pokojowy na sprzedaż, Powiśle / Solec",
+    "url": "https://rentsearch.local/listings/sample_wa_04",
+    "price_pln": 1450000.0,
+    "price_eur": null,
+    "admin_fee": 850.0,
+    "area_sqm": 72.0,
+    "rooms": 3,
+    "latitude": 52.2350,
+    "longitude": 21.0360,
+    "description": "Na sprzedaż luksusowy apartament 3-pokojowy na warszawskim Powiślu przy ul. Solec. Składa się z przestronnego salonu z aneksem kuchennym, 2 sypialni, łazienki oraz loggii. Budynek z 2021 roku z portiernią i podziemnym garażem.",
+    "photos": [
+      "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800",
+      "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800"
+    ],
+    "deal_type": "buy",
+    "property_type": "apartment",
+    "created_at": "2026-11-04T10:00:00Z"
+  },
+  {
+    "id": "sample_wa_05",
+    "source": "sample",
+    "country": "Poland",
+    "city": "Warsaw",
+    "title": "Dom wolnostojący do wynajęcia z ogrodem, Wilanów",
+    "url": "https://rentsearch.local/listings/sample_wa_05",
+    "price_pln": 12000.0,
+    "price_eur": null,
+    "admin_fee": 500.0,
+    "area_sqm": 190.0,
+    "rooms": 5,
+    "latitude": 52.1620,
+    "longitude": 21.0880,
+    "description": "Komfortowy dom wolnostojący do wynajęcia w cichej części Wilanowa. 5 pokoi, 3 łazienki, garaż na 2 samochody, zadbany ogród 600 m². Idealny dla rodziny lub ekspatów.",
+    "photos": [
+      "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800",
+      "https://images.unsplash.com/photo-1493809842364-78817add7ffb?w=800"
+    ],
+    "deal_type": "rent",
+    "property_type": "house",
+    "created_at": "2026-11-05T11:00:00Z"
+  },
+  {
+    "id": "sample_wa_06",
+    "source": "sample",
+    "country": "Poland",
+    "city": "Warsaw",
+    "title": "Nowoczesny dom jednorodzinny na sprzedaż, Sadyba / Mokotów",
+    "url": "https://rentsearch.local/listings/sample_wa_06",
+    "price_pln": 2950000.0,
+    "price_eur": null,
+    "admin_fee": 400.0,
+    "area_sqm": 220.0,
+    "rooms": 6,
+    "latitude": 52.1890,
+    "longitude": 21.0650,
+    "description": "Wyjątkowy dom jednorodzinny na sprzedaż w willowej części Mokotowa - Sadyba. Powierzchnia 220 m², działka 500 m², wysoki standard wykończenia, fotowoltaika i pompa ciepła.",
+    "photos": [
+      "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800",
+      "https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=800"
+    ],
+    "deal_type": "buy",
+    "property_type": "house",
+    "created_at": "2026-11-06T12:00:00Z"
+  }
+]

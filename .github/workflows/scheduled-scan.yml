@@ -1,0 +1,72 @@
+name: Scheduled RentSearch Live Scan (24/7 Hybrid Worker)
+
+on:
+  schedule:
+    - cron: "0 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      city:
+        description: "Target city (warsaw, venezia, all)"
+        required: false
+        default: "all"
+      limit:
+        description: "Max listings per portal"
+        required: false
+        default: "10"
+      mock_ai:
+        description: "Use deterministic mock AI instead of Gemini API"
+        type: boolean
+        default: false
+
+concurrency:
+  group: "rentsearch-scan"
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Restore RentSearch SQLite DB & dedup cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/rentsearch.db
+            data/seen_listings.json
+            data/user_preferences.json
+            data/cache
+          key: rentsearch-state-${{ github.run_id }}
+          restore-keys: |
+            rentsearch-state-
+
+      - name: Run RentSearch live pipeline with Gemini Vision
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_WEBAPP_URL: ${{ secrets.TELEGRAM_WEBAPP_URL }}
+          GOOGLE_SHEETS_WEBHOOK_URL: ${{ secrets.GOOGLE_SHEETS_WEBHOOK_URL }}
+          TGCLOUD_INGEST_URL: ${{ secrets.TGCLOUD_INGEST_URL }}
+          TGCLOUD_INGEST_SECRET: ${{ secrets.TGCLOUD_INGEST_SECRET }}
+          MOCK_AI: ${{ inputs.mock_ai && 'true' || 'false' }}
+        run: |
+          mkdir -p data logs
+          python main.py --live \
+            --city "${{ inputs.city || 'all' }}" \
+            --limit "${{ inputs.limit || '10' }}" \
+            --telegram \
+            --sync-sheets

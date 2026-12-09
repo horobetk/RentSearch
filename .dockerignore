@@ -1,0 +1,25 @@
+# Exclude secrets, local virtualenvs, and host artifacts from Docker build context
+.env
+.env.*
+!.env.example
+.tgcloud/
+tgcloud/lib/config.js
+.venv/
+venv/
+.git/
+.github/
+.agents/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+logs/
+data/rentsearch.db
+data/rentsearch.db-shm
+data/rentsearch.db-wal
+data/cache/
+data/*.tmp
+data/.write_probe*
+tests/
+tests_e2e/

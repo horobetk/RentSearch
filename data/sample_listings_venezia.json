@@ -1,0 +1,143 @@
+[
+  {
+    "id": "sample_ve_01",
+    "source": "sample",
+    "country": "Italy",
+    "city": "Venezia",
+    "title": "Trilocale ristrutturato in centro a Mestre, vicino Piazza Ferretto",
+    "url": "https://rentsearch.local/listings/sample_ve_01",
+    "price_pln": null,
+    "price_eur": 850.0,
+    "admin_fee": 120.0,
+    "area_sqm": 65.0,
+    "rooms": 3,
+    "latitude": 45.4920,
+    "longitude": 12.2405,
+    "description": "Affittasi luminoso trilocale recentemente ristrutturato situato in Corso del Popolo, a soli 200 metri dall'isola pedonale di Piazza Ferretto nel cuore di Mestre. L'appartamento è posto al terzo piano con ascensore ed è composto da ingresso, soggiorno con cucina a vista, camera matrimoniale, camera singola, bagno finestrato con box doccia e terrazzino. Riscaldamento autonomo a pompa di calore e aria condizionata presente. Fermata del tram T1 per Venezia Piazzale Roma a 50 metri (tempo di percorrenza 15 minuti). Canone mensile: 850 € + 120 € di spese condominiali (inclusa acqua). Utenze (luce e gas) stimate a circa 80 €/mese escluse. Cauzione richiesta: 2 mensilità (1700 €). Animali di piccola taglia ammessi. Contratto concordato 3+2 con cedolare secca. Supermercato PAM e negozi sotto casa.",
+    "photos": [
+      "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800",
+      "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800",
+      "https://images.unsplash.com/photo-1493809842364-78817add7ffb?w=800"
+    ],
+    "deal_type": "rent",
+    "property_type": "apartment",
+    "created_at": "2026-11-01T11:15:00Z"
+  },
+  {
+    "id": "sample_ve_02",
+    "source": "sample",
+    "country": "Italy",
+    "city": "Venezia",
+    "title": "Bilocale arredato per pendolari e studenti, Stazione Venezia Mestre",
+    "url": "https://rentsearch.local/listings/sample_ve_02",
+    "price_pln": null,
+    "price_eur": 720.0,
+    "admin_fee": 140.0,
+    "area_sqm": 48.0,
+    "rooms": 2,
+    "latitude": 45.4835,
+    "longitude": 12.2348,
+    "description": "A due passi dalla Stazione Ferroviaria di Venezia Mestre, proponiamo in affitto accogliente bilocale completamente arredato al secondo piano con ascensore. Composto da soggiorno con angolo cottura, disimpegno, spaziosa camera da letto matrimoniale e bagno cieco con lavatrice. Posizione strategica per lavoratori pendolari e studenti universitari (collegamento treno diretto per Venezia Santa Lucia in 10 minuti ogni 5 min). Canone di locazione: 720 €/mese. Spese condominiali: 140 €/mese comprensive di riscaldamento centralizzato e portineria. Utenze luce e tassa rifiuti a carico conduttore (circa 70 €/mese). Richiesta cauzione di 3 mensilità (2160 €) e contratto transitorio per soli lavoratori non residenti con busta paga a tempo indeterminato o studenti con garante. Animali non ammessi. Supermercato Interspar a 100 metri.",
+    "photos": [
+      "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800",
+      "https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=800",
+      "https://images.unsplash.com/photo-1484154218962-a197022b5858?w=800"
+    ],
+    "deal_type": "rent",
+    "property_type": "apartment",
+    "created_at": "2026-11-02T14:00:00Z"
+  },
+  {
+    "id": "sample_ve_03",
+    "source": "sample",
+    "country": "Italy",
+    "city": "Venezia",
+    "title": "Affascinante appartamento vista canale a Cannaregio, vicino Piazzale Roma",
+    "url": "https://rentsearch.local/listings/sample_ve_03",
+    "price_pln": null,
+    "price_eur": 1400.0,
+    "admin_fee": 60.0,
+    "area_sqm": 72.0,
+    "rooms": 3,
+    "latitude": 45.4452,
+    "longitude": 12.3218,
+    "description": "Nel caratteristico sestiere di Cannaregio, lungo Fondamenta San Giobbe, splendido appartamento tipico veneziano con vista canale e travi a vista originali restaurate. Situato al primo piano nobile, è composto da ampio salone di ingresso con soffitti alti 3 metri, cucina abitabile attrezzata, due camere matrimoniali e bagno con vasca. A soli 8 minuti a piedi dal terminal bus e tram di Piazzale Roma e 5 minuti dalla Stazione Santa Lucia. Zona tranquilla e ben servita da supermercati (Coop a 200m) e bacari tradizionali. Canone: 1400 € al mese + 60 € di spese condominiali minime. Riscaldamento autonomo a gas, utenze escluse (circa 110 €/mese). Deposito cauzionale: 2800 €. Contratto ad uso transitorio 12-18 mesi. Animali ammessi su richiesta. Immobile ideale per chi desidera vivere l'autentica atmosfera della laguna veneta.",
+    "photos": [
+      "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800",
+      "https://images.unsplash.com/photo-1513694203232-719a280e022f?w=800",
+      "https://images.unsplash.com/photo-1484154218962-a197022b5858?w=800"
+    ],
+    "deal_type": "rent",
+    "property_type": "apartment",
+    "created_at": "2026-11-03T16:20:00Z"
+  },
+  {
+    "id": "sample_ve_04",
+    "source": "sample",
+    "country": "Italy",
+    "city": "Venezia",
+    "title": "Appartamento signorile in vendita a Dorsoduro, vista canale",
+    "url": "https://rentsearch.local/listings/sample_ve_04",
+    "price_pln": null,
+    "price_eur": 480000.0,
+    "admin_fee": 90.0,
+    "area_sqm": 85.0,
+    "rooms": 3,
+    "latitude": 45.4310,
+    "longitude": 12.3250,
+    "description": "Vendesi luminoso appartamento nel sestiere di Dorsoduro, a pochi passi da Campo Santa Margherita e dall'Accademia. Composto da salone, due camere da letto, cucina abitabile, doppi servizi e magazzino al piano terra con fossa settica a norma. Travi a vista, ottime condizioni.",
+    "photos": [
+      "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800",
+      "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800"
+    ],
+    "deal_type": "buy",
+    "property_type": "apartment",
+    "created_at": "2026-11-04T14:00:00Z"
+  },
+  {
+    "id": "sample_ve_05",
+    "source": "sample",
+    "country": "Italy",
+    "city": "Venezia",
+    "title": "Villetta a schiera in affitto con giardino a Mestre / Gazzera",
+    "url": "https://rentsearch.local/listings/sample_ve_05",
+    "price_pln": null,
+    "price_eur": 1600.0,
+    "admin_fee": 50.0,
+    "area_sqm": 140.0,
+    "rooms": 4,
+    "latitude": 45.5010,
+    "longitude": 12.2150,
+    "description": "Affittasi splendida villetta a schiera con giardino privato a Mestre zona Gazzera. Composta da ampio soggiorno, cucina separata, 3 camere da letto, 2 bagni, garage e posto auto. Riscaldamento autonomo, climatizzata.",
+    "photos": [
+      "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800",
+      "https://images.unsplash.com/photo-1586023492125-27b2c045efd7?w=800"
+    ],
+    "deal_type": "rent",
+    "property_type": "house",
+    "created_at": "2026-11-05T15:30:00Z"
+  },
+  {
+    "id": "sample_ve_06",
+    "source": "sample",
+    "country": "Italy",
+    "city": "Venezia",
+    "title": "Villa singola con ampio parco in vendita a Favaro Veneto / Mestre",
+    "url": "https://rentsearch.local/listings/sample_ve_06",
+    "price_pln": null,
+    "price_eur": 650000.0,
+    "admin_fee": 0.0,
+    "area_sqm": 260.0,
+    "rooms": 6,
+    "latitude": 45.5120,
+    "longitude": 12.2850,
+    "description": "In vendita prestigiosa villa singola immersa nel verde alle porte di Mestre e a 15 minuti da Venezia. Distribuita su due livelli con grande taverna, 4 camere, studio, portico e giardino piantumato di 1500 mq. Finiture di pregio.",
+    "photos": [
+      "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800",
+      "https://images.unsplash.com/photo-1493809842364-78817add7ffb?w=800"
+    ],
+    "deal_type": "buy",
+    "property_type": "house",
+    "created_at": "2026-11-06T16:00:00Z"
+  }
+]

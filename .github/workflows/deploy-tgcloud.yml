@@ -1,0 +1,52 @@
+name: Deploy Telegram Serverless (tgcloud)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "tgcloud/**"
+      - "tgcloud.jsonc"
+      - "src/telegram/webapp/**"
+      - ".github/workflows/deploy-tgcloud.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run tgcloud automated unit tests
+        run: node --test tgcloud/tests/test_tgcloud.mjs
+
+      - name: Deploy to Telegram Serverless (tgcloud)
+        env:
+          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+          ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '741845719' }}
+          SHEETS_WEBHOOK_URL: ${{ secrets.GOOGLE_SHEETS_WEBHOOK_URL }}
+          INGEST_SECRET: ${{ secrets.TGCLOUD_INGEST_SECRET }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -z "$TGCLOUD_TOKEN" ]; then
+            echo "TGCLOUD_TOKEN secret is not set yet (still on BotFather waitlist). Skipping deploy."
+            exit 0
+          fi
+          cat > tgcloud/lib/config.js <<EOF
+          export const CONFIG = {
+            ADMIN_CHAT_ID: "${ADMIN_CHAT_ID}",
+            SHEETS_WEBHOOK_URL: "${SHEETS_WEBHOOK_URL}",
+            GITHUB_REPO: "${GITHUB_REPOSITORY}",
+            GITHUB_TOKEN: "${GITHUB_TOKEN}",
+            INGEST_SECRET: "${INGEST_SECRET}",
+            MINIAPP_URL: ""
+          };
+          EOF
+          npx --yes tgcloud migrate
+          npx --yes tgcloud push

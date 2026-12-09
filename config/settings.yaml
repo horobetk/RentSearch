@@ -1,0 +1,102 @@
+general:
+  storage_dir: "data"
+  seen_listings_file: "data/seen_listings.json"
+  results_csv: "data/results.csv"
+  results_json: "data/results.json"
+  user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+
+tenant_profile:
+  name: "Kirill"
+  people_count: 1
+  has_pets: false
+  move_in_date: "w najbliższym czasie / il prima possibile"
+
+telegram:
+  bot_token: ""           # Set via TELEGRAM_BOT_TOKEN in .env or here
+  chat_id: ""             # Set via TELEGRAM_CHAT_ID in .env or here
+  webapp_url: ""          # URL to hosted Telegram Mini App index.html
+  min_score: 60           # Minimum AI suitability score (0-100) to notify in Telegram
+  auto_send: true         # Automatically send matching listings to Telegram
+
+sheets:
+  webhook_url: ""         # Set via GOOGLE_SHEETS_WEBHOOK_URL in .env or here
+  auto_sync: true         # Automatically push to Google Sheets when Webhook URL is set
+
+countries:
+  poland:
+    country_code: "pl"
+    city: "Warszawa"
+    sheet_tab: "Poland (Warszawa)"
+    currency: "PLN"
+    center_coordinates:
+      lat: 52.231958  # Pałac Kultury i Nauki, Warsaw
+      lon: 21.006725
+    supermarkets:
+      - "Biedronka"
+      - "Lidl"
+      - "Dino"
+      - "Carrefour"
+      - "Auchan"
+      - "Żabka"
+    hazards:
+      wastewater_plant_warning_meters: 1500
+      industrial_warning_meters: 500
+      motorway_warning_meters: 250
+    amenities:
+      park_search_radius_meters: 800
+      school_search_radius_meters: 600
+
+  italy:
+    country_code: "it"
+    city: "Venezia (Mestre)"
+    sheet_tab: "Italy (Venezia)"
+    currency: "EUR"
+    center_coordinates:
+      lat: 45.492500  # Mestre Centro / Stazione Venezia Mestre
+      lon: 12.242200
+    alt_center_coordinates:
+      name: "Piazzale Roma (Venezia Island)"
+      lat: 45.441900
+      lon: 12.319700
+    supermarkets:
+      - "Conad"
+      - "Coop"
+      - "Esselunga"
+      - "Pam"
+      - "Despar"
+      - "Eurospin"
+    hazards:
+      wastewater_plant_warning_meters: 1500
+      industrial_warning_meters: 600
+      motorway_warning_meters: 250
+    amenities:
+      park_search_radius_meters: 800
+      school_search_radius_meters: 600
+
+  # Example of adding ANY new country (e.g. Germany or Spain) declaratively:
+  # germany:
+  #   country_code: "de"
+  #   city: "Berlin"
+  #   sheet_tab: "Germany (Berlin)"
+  #   currency: "EUR"
+  #   center_coordinates:
+  #     lat: 52.520008  # Alexanderplatz, Berlin
+  #     lon: 13.404954
+  #   supermarkets:
+  #     - "Rewe"
+  #     - "Edeka"
+  #     - "Aldi"
+  #     - "Lidl"
+  #     - "Kaufland"
+  #   hazards:
+  #     wastewater_plant_warning_meters: 1500
+  #     industrial_warning_meters: 500
+  #     motorway_warning_meters: 250
+  #   amenities:
+  #     park_search_radius_meters: 800
+  #     school_search_radius_meters: 600
+
+ai:
+  model_name: "gemini-2.5-flash"
+  max_images_to_analyze: 4
+  temperature: 0.2

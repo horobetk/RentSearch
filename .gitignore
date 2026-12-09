@@ -1,0 +1,42 @@
+# Environment & Secrets (NEVER commit live API keys or bot tokens)
+.env
+.env.*
+!.env.example
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Runtime Databases, Logs & Local Caches
+data/rentsearch.db
+data/rentsearch.db-shm
+data/rentsearch.db-wal
+data/results.csv
+data/results.json
+data/seen_listings.json
+data/user_preferences.json
+data/cache/
+data/*.tmp
+data/.write_probe*
+logs/
+
+# Python bytecode & test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Telegram Serverless secrets & CLI state
+.tgcloud/
+tgcloud/lib/config.js
+
+# IDE & Agent scratch folders
+.vscode/
+.idea/
+.agents/

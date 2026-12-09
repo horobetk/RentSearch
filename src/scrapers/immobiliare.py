@@ -1,0 +1,239 @@
+"""
+Immobiliare.it Scraper for Venezia / Mestre Rental Listings and Property Sales.
+Parses listing cards and Next.js state with deal/property parameterization and graceful DataDome anti-bot fallback.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from typing import Any, Dict, List, Optional
+from bs4 import BeautifulSoup
+
+from src.models.listing import RentalListing
+from src.scrapers.base import BaseScraper
+
+logger = logging.getLogger(__name__)
+
+VENEZIA_MESTRE_COORDS: Dict[str, tuple[float, float]] = {
+    "mestre": (45.4925, 12.2422),
+    "mestre centro": (45.4938, 12.2412),
+    "piazza ferretto": (45.4938, 12.2412),
+    "stazione mestre": (45.4828, 12.2325),
+    "marghera": (45.4740, 12.2180),
+    "cannaregio": (45.4450, 12.3280),
+    "san marco": (45.4340, 12.3380),
+    "dorsoduro": (45.4310, 12.3250),
+    "castello": (45.4360, 12.3550),
+    "santa croce": (45.4390, 12.3200),
+    "san polo": (45.4370, 12.3300),
+    "giudecca": (45.4260, 12.3320),
+    "lido": (45.4150, 12.3680),
+}
+
+VENEZIA_DEFAULT_CENTER = (45.441900, 12.319700)
+MESTRE_DEFAULT_CENTER = (45.492500, 12.242200)
+
+
+class ImmobiliareScraper(BaseScraper):
+    """Live web scraper for Immobiliare.it Venezia/Mestre rentals and sales."""
+
+    def __init__(self, timeout: int = 15, fallback_enabled: bool = False, session=None) -> None:
+        super().__init__(
+            name="immobiliare",
+            country="Italy",
+            city="Venezia",
+            timeout=timeout,
+            fallback_enabled=fallback_enabled,
+            session=session,
+        )
+        self.search_url = self.build_url(deal_type="rent", property_type="apartment")
+
+    def build_url(self, deal_type: str = "rent", property_type: str = "apartment") -> str:
+        """
+        Builds search URL for Immobiliare.it parameterized by deal_type and property_type.
+        deal_type: 'rent' (/affitto-case/) vs 'buy' (/vendita-case/)
+        property_type: 'apartment' vs 'house' (adds &tipoProprieta=case)
+        """
+        deal_part = "vendita-case" if (deal_type or "").lower() == "buy" else "affitto-case"
+        prop_param = "&tipoProprieta=case" if (property_type or "").lower() == "house" else ""
+        return f"https://www.immobiliare.it/{deal_part}/venezia/?criterio=rilevanza{prop_param}"
+
+    def _scrape_live(
+        self,
+        limit: int = 10,
+        deal_type: str = "rent",
+        property_type: str = "apartment",
+    ) -> List[RentalListing]:
+        """Scrape live listings from Immobiliare.it."""
+        url = self.build_url(deal_type=deal_type, property_type=property_type)
+        response = self._request(url)
+        listings = self._parse_next_data(response.text, limit, deal_type=deal_type, property_type=property_type)
+        if not listings:
+            listings = self._parse_html(response.text, limit, deal_type=deal_type, property_type=property_type)
+        return listings
+
+    def _parse_next_data(
+        self,
+        html: str,
+        limit: int,
+        deal_type: str = "rent",
+        property_type: str = "apartment",
+    ) -> List[RentalListing]:
+        """Extract listings from __NEXT_DATA__ JSON script tag if available."""
+        clean_deal = "buy" if (deal_type or "").lower() == "buy" else "rent"
+        clean_prop = "house" if (property_type or "").lower() == "house" else "apartment"
+
+        soup = BeautifulSoup(html, "html.parser")
+        script_tag = soup.find("script", id="__NEXT_DATA__")
+        if not script_tag or not script_tag.string:
+            return []
+
+        try:
+            data = json.loads(script_tag.string)
+            props = data.get("props", {}).get("pageProps", {})
+            results = props.get("results", []) or props.get("dehydratedState", {}).get("queries", [{}])[0].get("state", {}).get("data", {}).get("results", [])
+        except Exception:
+            return []
+
+        listings: List[RentalListing] = []
+        for item in results:
+            if len(listings) >= limit:
+                break
+            try:
+                real_estate = item.get("realEstate", item)
+                ad_id = str(real_estate.get("id"))
+                price_eur = float(real_estate.get("price", {}).get("price", 0))
+                if price_eur <= 0:
+                    continue
+
+                title = real_estate.get("title") or "Immobile a Venezia"
+                properties = real_estate.get("properties", [{}])[0]
+                area = float(properties.get("surfaceValue", 50))
+                rooms = int(properties.get("rooms", 2) or 2)
+                location = properties.get("location", {})
+                lat = location.get("latitude")
+                lon = location.get("longitude")
+
+                coords = (float(lat), float(lon)) if (lat and lon) else VENEZIA_DEFAULT_CENTER
+
+                url = f"https://www.immobiliare.it/annunci/{ad_id}/"
+
+                listing = RentalListing(
+                    id=f"immobiliare_{ad_id}",
+                    source="immobiliare",
+                    country="Italy",
+                    city="Venezia",
+                    title=title,
+                    url=url,
+                    price_pln=None,
+                    price_eur=price_eur,
+                    admin_fee=None,
+                    area_sqm=area,
+                    rooms=rooms,
+                    latitude=coords[0],
+                    longitude=coords[1],
+                    description=title,
+                    photos=[],
+                    deal_type=clean_deal,
+                    property_type=clean_prop,
+                )
+                listings.append(listing)
+            except Exception:
+                pass
+
+        return listings
+
+    def _parse_html(
+        self,
+        html: str,
+        limit: int,
+        deal_type: str = "rent",
+        property_type: str = "apartment",
+    ) -> List[RentalListing]:
+        """Parse HTML cards from Immobiliare search results."""
+        clean_deal = "buy" if (deal_type or "").lower() == "buy" else "rent"
+        clean_prop = "house" if (property_type or "").lower() == "house" else "apartment"
+
+        soup = BeautifulSoup(html, "html.parser")
+        cards = (
+            soup.select("div.in-reListCard")
+            or soup.select("article.nd-mediaObject")
+            or soup.select('div[class*="in-reListCard"]')
+            or soup.select("article")
+        )
+
+        listings: List[RentalListing] = []
+        for idx, card in enumerate(cards):
+            if len(listings) >= limit:
+                break
+            try:
+                link_elem = card.select_one("a.in-reListCard__title") or card.select_one('a[href*="/annunci/"]') or card.find("a", href=True)
+                if not link_elem:
+                    continue
+                href = link_elem["href"]
+                url = href if href.startswith("http") else f"https://www.immobiliare.it{href}"
+
+                id_match = re.search(r"/annunci/(\d+)", url)
+                ad_id = id_match.group(1) if id_match else f"card_{idx}"
+
+                title = link_elem.get_text(strip=True) or "Immobile a Venezia"
+
+                # Price parsing (e.g. "€ 850" or "€ 1.200")
+                price_elem = card.select_one("li.in-reListCard__item--main") or card.find(string=re.compile(r"€"))
+                price_text = price_elem.get_text(strip=True) if hasattr(price_elem, "get_text") else str(price_elem or "")
+                price_match = re.search(r"€\s*([\d\.]+)", price_text.replace("\xa0", " "))
+                if not price_match:
+                    continue
+                price_str = price_match.group(1).replace(".", "")
+                price_eur = float(price_str)
+
+                # Surface area parsing
+                area = 50.0
+                card_text = card.get_text()
+                area_match = re.search(r"(\d+)\s*m²", card_text)
+                if area_match:
+                    area = float(area_match.group(1))
+
+                # Rooms parsing
+                rooms = 2
+                rooms_match = re.search(r"(\d+)\s*locali", card_text.lower())
+                if rooms_match:
+                    rooms = int(rooms_match.group(1))
+
+                # Location coordinate matching
+                coords = VENEZIA_DEFAULT_CENTER
+                card_lower = card_text.lower()
+                for district, dist_coords in VENEZIA_MESTRE_COORDS.items():
+                    if district in card_lower:
+                        coords = dist_coords
+                        break
+
+                img_elem = card.find("img")
+                photos = [img_elem["src"]] if img_elem and img_elem.get("src") else []
+
+                listing = RentalListing(
+                    id=f"immobiliare_{ad_id}",
+                    source="immobiliare",
+                    country="Italy",
+                    city="Venezia",
+                    title=title,
+                    url=url,
+                    price_pln=None,
+                    price_eur=price_eur,
+                    admin_fee=None,
+                    area_sqm=area,
+                    rooms=rooms,
+                    latitude=coords[0],
+                    longitude=coords[1],
+                    description=f"{title}. {card_text[:150]}",
+                    photos=photos,
+                    deal_type=clean_deal,
+                    property_type=clean_prop,
+                )
+                listings.append(listing)
+            except Exception as exc:
+                logger.debug("[immobiliare] Error parsing card %d: %s", idx, exc)
+
+        return listings

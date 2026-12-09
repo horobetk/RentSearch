@@ -1,0 +1,74 @@
+{
+  "sample_wa_01": {
+    "city": "Warsaw",
+    "country": "Poland",
+    "latitude": 52.2325,
+    "longitude": 21.0115,
+    "nearest_supermarket_name": "Biedronka (Chmielna)",
+    "nearest_supermarket_distance_m": 216.0,
+    "nearest_supermarket_walk_min": 2.7,
+    "parks_count_within_1km": 4,
+    "schools_count_within_1km": 6,
+    "transit_distance_m": 160.0
+  },
+  "sample_wa_02": {
+    "city": "Warsaw",
+    "country": "Poland",
+    "latitude": 52.2085,
+    "longitude": 21.0182,
+    "nearest_supermarket_name": "Lidl (Puławska)",
+    "nearest_supermarket_distance_m": 384.0,
+    "nearest_supermarket_walk_min": 4.8,
+    "parks_count_within_1km": 5,
+    "schools_count_within_1km": 8,
+    "transit_distance_m": 95.0
+  },
+  "sample_wa_03": {
+    "city": "Warsaw",
+    "country": "Poland",
+    "latitude": 52.2302,
+    "longitude": 20.9880,
+    "nearest_supermarket_name": "Biedronka (Prosta)",
+    "nearest_supermarket_distance_m": 264.0,
+    "nearest_supermarket_walk_min": 3.3,
+    "parks_count_within_1km": 2,
+    "schools_count_within_1km": 5,
+    "transit_distance_m": 140.0
+  },
+  "sample_ve_01": {
+    "city": "Venezia",
+    "country": "Italy",
+    "latitude": 45.4920,
+    "longitude": 12.2405,
+    "nearest_supermarket_name": "PAM (Corso del Popolo)",
+    "nearest_supermarket_distance_m": 180.0,
+    "nearest_supermarket_walk_min": 2.3,
+    "parks_count_within_1km": 3,
+    "schools_count_within_1km": 7,
+    "transit_distance_m": 80.0
+  },
+  "sample_ve_02": {
+    "city": "Venezia",
+    "country": "Italy",
+    "latitude": 45.4835,
+    "longitude": 12.2348,
+    "nearest_supermarket_name": "Interspar (Viale Stazione)",
+    "nearest_supermarket_distance_m": 132.0,
+    "nearest_supermarket_walk_min": 1.7,
+    "parks_count_within_1km": 2,
+    "schools_count_within_1km": 4,
+    "transit_distance_m": 120.0
+  },
+  "sample_ve_03": {
+    "city": "Venezia",
+    "country": "Italy",
+    "latitude": 45.4452,
+    "longitude": 12.3218,
+    "nearest_supermarket_name": "Coop (Cannaregio)",
+    "nearest_supermarket_distance_m": 312.0,
+    "nearest_supermarket_walk_min": 3.9,
+    "parks_count_within_1km": 2,
+    "schools_count_within_1km": 3,
+    "transit_distance_m": 350.0
+  }
+}

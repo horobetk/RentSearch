@@ -1,0 +1,11 @@
+{
+  // Telegram Serverless (tgcloud) configuration for @searchrent2356bot
+  // Serves the full Mini App 2.0 HTML/JS directly on https://app<app_id>.tgcloud.ai/
+  "static": {
+    "source": "src/telegram/webapp"
+  },
+  // Background cron tasks executed natively on Telegram infrastructure
+  "schedules": {
+    "*/30 * * * *": "syncSheets"
+  }
+}
