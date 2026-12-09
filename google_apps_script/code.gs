@@ -205,12 +205,20 @@ function resolveCurrency(tabName, explicitCurrency) {
  * Escapes formulas and builds safe =HYPERLINK formula.
  */
 function buildHyperlinkFormula(url, title) {
-  const safeUrl = String(url || "").replace(/"/g, '""').trim();
-  let safeTitle = String(title || "Listing").replace(/"/g, '""').replace(/[\r\n\t]+/g, " ").trim();
+  const safeUrl = String(url || "").replace(/""/g, '"').replace(/"/g, '""').trim();
+  let safeTitle = String(title || "Listing").replace(/""/g, '"').replace(/"/g, '""').replace(/[\r\n\t]+/g, " ").trim();
   if (!safeTitle) safeTitle = "Listing";
 
   if (safeUrl && (safeUrl.startsWith("http://") || safeUrl.startsWith("https://"))) {
-    return `=HYPERLINK("${safeUrl}", "${safeTitle}")`;
+    let sep = ",";
+    try {
+      const ss = SpreadsheetApp.getActiveSpreadsheet();
+      const locale = ss ? String(ss.getSpreadsheetLocale() || "") : "";
+      if (locale && !/^(en|ja|ko|zh)/i.test(locale)) {
+        sep = ";";
+      }
+    } catch (_) {}
+    return `=HYPERLINK("${safeUrl}"${sep} "${safeTitle}")`;
   }
   return sanitizeText(safeTitle);
 }
@@ -996,6 +1004,7 @@ function upsertListingMetadata(ss, item) {
   }
   const meta = {
     id: id,
+    title: String(item.title || "").replace(/""/g, '"').trim(),
     url: String(item.url || ""),
     photos: Array.isArray(item.photos) ? item.photos.slice(0, 8) : [],
     deal_type: String(item.deal_type || "rent"),
@@ -1052,6 +1061,12 @@ function extractUrlFromHyperlinkFormula(formula) {
   return m ? m[1].replace(/""/g, '"') : "";
 }
 
+function extractTitleFromHyperlinkFormula(formula) {
+  const s = String(formula || "");
+  const m = s.match(/^=HYPERLINK\("[^"]+"\s*[,;]\s*"([\s\S]*)"\)\s*$/i);
+  return m ? m[1].replace(/""/g, '"').trim() : "";
+}
+
 function collectListingsFromSheets(params, includeArchived) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tabNames = ["Poland (Warszawa)", "Italy (Venezia)"];
@@ -1081,12 +1096,17 @@ function collectListingsFromSheets(params, includeArchived) {
       const area = Number(r[8] || 0);
       const effPrice = Number(r[4] || r[3] || 0);
       const formulaUrl = extractUrlFromHyperlinkFormula(f[1]);
+      const rawTitle = String(r[1] || "").trim();
+      const formulaTitle = extractTitleFromHyperlinkFormula(f[1]);
+      const cleanTitle = (rawTitle && !rawTitle.startsWith("#"))
+        ? rawTitle
+        : String(meta.title || formulaTitle || id);
       listings.push({
         id: id,
         composite_id: id,
         city: String(r[2] || (tabName.indexOf("Italy") >= 0 ? "Venezia" : "Warszawa")),
         country: tabName.indexOf("Italy") >= 0 ? "Italy" : "Poland",
-        title: String(r[1] || ""),
+        title: cleanTitle,
         suitability_score: Number(r[21] || 0),
         true_monthly_cost: Number(r[3] || effPrice || 0),
         effective_price: effPrice,
