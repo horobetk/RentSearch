@@ -81,6 +81,16 @@ class MiniAppHandler(http.server.SimpleHTTPRequestHandler):
                     limit_raw = qs.get("limit", ["25"])[0]
                     limit = max(1, min(100, int(limit_raw)))
 
+                    chat_id = (qs.get("chat_id", [None])[0] or "").strip()
+                    include_decided = qs.get("include_decided", ["0"])[0] == "1"
+                    excluded_ids = set()
+                    if chat_id and not include_decided:
+                        dec_rows = db._conn.execute(
+                            "SELECT composite_id FROM user_decisions WHERE chat_id = ? AND state IN ('wishlist', 'archived')",
+                            (chat_id,),
+                        ).fetchall()
+                        excluded_ids = {str(dr[0]) for dr in dec_rows}
+
                     rows = db.search_listings(
                         city=city,
                         deal_type=deal_type,
@@ -92,6 +102,8 @@ class MiniAppHandler(http.server.SimpleHTTPRequestHandler):
                     items = []
                     for r in rows:
                         d = dict(r)
+                        if excluded_ids and str(d.get("composite_id") or "") in excluded_ids:
+                            continue
                         if d.get("photos_json"):
                             try:
                                 d["photos"] = json.loads(d["photos_json"])

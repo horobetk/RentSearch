@@ -38,7 +38,7 @@ function doPost(e) {
     const action = String(payload.action || "").toLowerCase();
 
     // 0b. Mini App API Actions via POST
-    if (action === "save_preferences") {
+    if (action === "save_preferences" || action === "save_settings") {
       return handleSavePreferences(payload);
     }
     if (action === "set_decision") {
@@ -49,6 +49,9 @@ function doPost(e) {
     }
     if (action === "trigger_scan") {
       return handleTriggerScanAction(payload);
+    }
+    if (action === "cleanup_sample_rows") {
+      return handleCleanupSampleRows(payload);
     }
 
     // 1. Pull action via POST
@@ -804,7 +807,10 @@ function setUserStatusInSheet(targetId, newStatus) {
 
 function triggerGitHubWorkflow(city, cfg) {
   if (!cfg.githubRepo || !cfg.githubToken) {
-    return { ok: false, reason: "GITHUB_REPO or GITHUB_TOKEN not set in Script Properties" };
+    return {
+      ok: false,
+      reason: "Для кнопки «Искать сейчас» добавьте GITHUB_TOKEN в Apps Script → Project Settings → Script Properties (автопоиск каждые 2 часа уже работает автоматически)."
+    };
   }
   try {
     const url = "https://api.github.com/repos/" + cfg.githubRepo + "/actions/workflows/scheduled-scan.yml/dispatches";
@@ -1089,9 +1095,9 @@ function collectListingsFromSheets(params, includeArchived) {
       const r = rows[i];
       const f = formulas[i] || [];
       const id = String(r[0] || "").trim();
-      if (!id) continue;
+      if (!id || /^(stress_|sample_|demo_)/i.test(id)) continue;
       const st = decisions[id] || "new";
-      if (!includeArchived && st === "archived") continue;
+      if (!includeArchived && (st === "archived" || st === "wishlist")) continue;
       const meta = metaMap[id] || {};
       const area = Number(r[8] || 0);
       const effPrice = Number(r[4] || r[3] || 0);
@@ -1153,39 +1159,45 @@ function savePreferencesRecord(prefs) {
   if (!sheet) {
     sheet = ss.insertSheet("User Preferences");
     sheet.appendRow(["chat_id", "json_payload", "updated_at"]);
+    sheet.getRange("A:A").setNumberFormat("@");
   }
-  const cid = String(prefs.chat_id || "741845719");
+  const cid = String(prefs.chat_id || "741845719").trim();
   const idx = findRowById(sheet, cid);
   const now = new Date().toISOString();
-  const raw = JSON.stringify(prefs);
+  const toSave = Object.assign({}, prefs, { chat_id: cid, updated_at: now, is_default: false });
+  const raw = JSON.stringify(toSave);
   if (idx > 0) {
+    sheet.getRange(idx, 1).setNumberFormat("@");
     sheet.getRange(idx, 1, 1, 3).setValues([[cid, raw, now]]);
   } else {
     sheet.appendRow([cid, raw, now]);
+    sheet.getRange(sheet.getLastRow(), 1).setNumberFormat("@");
   }
+  return toSave;
 }
 
 function handleSavePreferences(payload) {
-  savePreferencesRecord(payload);
-  return jsonResponse({ status: "ok", preferences: payload });
+  const saved = savePreferencesRecord(payload);
+  return jsonResponse({ status: "ok", preferences: saved });
 }
 
 function getPreferencesResponse(chatId) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName("User Preferences");
-  const cid = String(chatId || "741845719");
+  const cid = String(chatId || "741845719").trim();
   if (sheet && sheet.getLastRow() > 1) {
     const idx = findRowById(sheet, cid);
     if (idx > 0) {
       try {
         const parsed = JSON.parse(sheet.getRange(idx, 2).getValue());
+        parsed.is_default = false;
         return jsonResponse({ status: "ok", preferences: parsed });
       } catch (_) {}
     }
   }
   return jsonResponse({
     status: "ok",
-    preferences: { chat_id: cid, city: "warsaw", deal_type: "rent", property_type: "apartment", max_price: 5000, currency: "PLN" }
+    preferences: { chat_id: cid, city: "warsaw", deal_type: "rent", property_type: "apartment", max_price: 5000, currency: "PLN", is_default: true }
   });
 }
 
@@ -1238,5 +1250,35 @@ function handleTriggerScanAction(payload) {
   const cfg = getBotConfig();
   const res = triggerGitHubWorkflow(payload.city || "all", cfg);
   return jsonResponse({ status: res.ok ? "ok" : "error", message: res.ok ? "Скан запущен в GitHub Actions!" : res.reason });
+}
+
+function handleCleanupSampleRows(payload) {
+  const cfg = getBotConfig();
+  const caller = String((payload && (payload.admin_chat_id || payload.chat_id)) || "").trim();
+  if (caller !== cfg.adminId) {
+    return jsonResponse({ status: "error", error: "Forbidden: admin only" });
+  }
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const targets = [
+    { name: "Poland (Warszawa)", col: 1 },
+    { name: "Italy (Venezia)", col: 1 },
+    { name: "Listings Metadata", col: 1 },
+    { name: "User Decisions", col: 2 }
+  ];
+  let removed = 0;
+  targets.forEach(t => {
+    const sheet = ss.getSheetByName(t.name);
+    if (!sheet || sheet.getLastRow() <= 1) return;
+    const lastRow = sheet.getLastRow();
+    const vals = sheet.getRange(2, t.col, lastRow - 1, 1).getValues();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      const id = String(vals[i][0] || "").trim();
+      if (!id || /^(stress_|sample_|demo_)/i.test(id)) {
+        sheet.deleteRow(i + 2);
+        removed++;
+      }
+    }
+  });
+  return jsonResponse({ status: "ok", removed: removed });
 }
 

@@ -187,6 +187,27 @@ class TestHybridBridgeAndServerless(unittest.TestCase):
         tg_wf = (PROJECT_ROOT / ".github" / "workflows" / "deploy-tgcloud.yml").read_text(encoding="utf-8")
         self.assertIn("npx --yes tgcloud push", tg_wf)
 
+    def test_cloud_ux_fixes_bridge_gas_and_app_html(self) -> None:
+        bridge = (PROJECT_ROOT / "src" / "telegram" / "webapp" / "api-bridge.js").read_text(encoding="utf-8")
+        # Cloud action/chat_id/initData must win over payload fields (e.g. action: "save_settings")
+        idx_assign = bridge.index("const bodyPayload = Object.assign(")
+        snippet = bridge[idx_assign:idx_assign + 180]
+        self.assertGreater(snippet.index("{ action, chat_id: user.chat_id"), snippet.index("paramsOrBody || {}"))
+
+        gas = (PROJECT_ROOT / "google_apps_script" / "code.gs").read_text(encoding="utf-8")
+        self.assertIn('action === "save_settings"', gas)
+        self.assertIn("handleCleanupSampleRows", gas)
+        self.assertIn("st === \"wishlist\"", gas)
+        self.assertIn("stress_|sample_|demo_", gas)
+
+        app_html = (PROJECT_ROOT / "src" / "telegram" / "webapp" / "app.html").read_text(encoding="utf-8")
+        self.assertNotIn("demo_1", app_html)
+        self.assertNotIn("move-in-date", app_html)
+        self.assertIn('id="feed-empty-state"', app_html)
+        self.assertIn('id="saved-filters-list"', app_html)
+        self.assertIn('id="wishlist-detail-modal"', app_html)
+        self.assertIn("buildOutreachData", app_html)
+
     def test_repairs_legacy_old_coords_fk_references_on_init(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             db_path = Path(tmpdir) / "legacy_fk.db"

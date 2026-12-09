@@ -379,19 +379,14 @@
   <div class="section-card">
     <div class="section-title">👤 Данные арендатора (для авто-сообщений)</div>
     
-    <div class="field-group">
-      <label>Ваше имя</label>
-      <input type="text" id="tenant-name" value="Kirill">
-    </div>
-
     <div class="row-2 field-group">
       <div>
-        <label>Сколько человек</label>
-        <input type="number" id="people-count" value="1" min="1" max="10">
+        <label>Ваше имя</label>
+        <input type="text" id="tenant-name" value="Kirill">
       </div>
       <div>
-        <label>Дата заезда</label>
-        <input type="text" id="move-in-date" value="ASAP / w tym miesiącu">
+        <label>Жильцов (для письма)</label>
+        <input type="number" id="people-count" value="1" min="1" max="10">
       </div>
     </div>
   </div>
@@ -601,10 +596,6 @@
       const pcEl = document.getElementById("people-count");
       if (pcEl) pcEl.value = prefs.people_count;
     }
-    if (prefs.move_in_date) {
-      const dateEl = document.getElementById("move-in-date");
-      if (dateEl) dateEl.value = prefs.move_in_date;
-    }
 
     if (Array.isArray(prefs.boundary_polygon) && prefs.boundary_polygon.length >= 3) {
       clearPolygon();
@@ -679,7 +670,6 @@
     const schedule = parseInt(document.querySelector('input[name="schedule"]:checked')?.value || 2);
     const tenantName = document.getElementById("tenant-name").value.trim() || "Kirill";
     const peopleCount = parseInt(document.getElementById("people-count").value) || 1;
-    const moveInDate = document.getElementById("move-in-date").value.trim() || "ASAP";
 
     const boundaryPolygon = (polygonPoints.length >= 3)
       ? polygonPoints.map(p => [Number(p[0].toFixed(6)), Number(p[1].toFixed(6))])
@@ -700,8 +690,7 @@
       pets_required: pets,
       schedule_interval_hours: schedule,
       tenant_name: tenantName,
-      people_count: peopleCount,
-      move_in_date: moveInDate
+      people_count: peopleCount
     };
 
     if (typeof fetch === "function") {

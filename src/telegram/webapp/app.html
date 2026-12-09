@@ -533,6 +533,72 @@
       z-index: 1000;
     }
     .toast.show { transform: translateX(-50%) translateY(0); }
+
+    .hidden { display: none !important; }
+
+    .photo-empty {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 13px;
+      background: linear-gradient(135deg, rgba(15,23,42,0.9), rgba(30,41,59,0.9));
+    }
+
+    .status-banner {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      color: #bfdbfe;
+      display: none;
+    }
+    .status-banner.show { display: block; }
+    .status-banner a { color: #93c5fd; font-weight: 600; }
+
+    .wishlist-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+    }
+    .wishlist-thumb {
+      width: 68px;
+      height: 68px;
+      border-radius: 10px;
+      object-fit: cover;
+      flex-shrink: 0;
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .preset-item {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+    .preset-item.active-preset {
+      border-color: rgba(59, 130, 246, 0.7);
+      background: rgba(59, 130, 246, 0.08);
+    }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      background: var(--bg-color);
+      overflow-y: auto;
+      padding: calc(12px + var(--safe-top)) 12px calc(30px + var(--safe-bottom)) 12px;
+      display: none;
+    }
+    .modal-overlay.open { display: block; }
   </style>
 </head>
 <body>
@@ -574,70 +640,87 @@
       <button class="chip" onclick="setFeedFilter('drop', this)">🔥 Скидки</button>
     </div>
 
-    <div class="carousel-container">
-      <div id="slides-wrapper">
-        <img src="https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800" class="carousel-slide active" alt="Property">
-      </div>
-      <div class="score-badge score-high" id="score-badge">AI Score: 85/100</div>
-      <button class="carousel-btn prev" onclick="prevSlide()">&#10094;</button>
-      <button class="carousel-btn next" onclick="nextSlide()">&#10095;</button>
-      <div class="feed-counter" id="feed-idx-counter">Карточка 1 / 1</div>
-      <div class="carousel-counter" id="carousel-counter">Фото 1 / 1</div>
-    </div>
-
-    <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:10px;">
-      <button class="btn-secondary" style="flex:1;" onclick="prevListing()">◀ Предыдущая</button>
-      <button class="btn-secondary" style="flex:1;" onclick="nextListing()">Следующая ▶</button>
-    </div>
-
-    <div class="card">
-      <div id="scam-banner" class="badge-scam"></div>
-      <h1 class="title" id="listing-title">Загрузка объявлений...</h1>
-      <div class="location" id="listing-location">📍 Warszawa</div>
-
-      <div class="price-box">
-        <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-          <div class="price-main" id="price-total">—</div>
-          <span class="badge-sqm" id="badge-sqm" style="display:none;">—</span>
+    <div id="feed-card-view">
+      <div class="carousel-container">
+        <div id="slides-wrapper">
+          <div class="photo-empty">📷 Загрузка фото...</div>
         </div>
-        <div class="badge-price-drop" id="badge-price-drop"></div>
-        <div class="price-sub" id="price-breakdown"></div>
+        <div class="score-badge score-high" id="score-badge">AI Score: —</div>
+        <button class="carousel-btn prev" onclick="prevSlide()">&#10094;</button>
+        <button class="carousel-btn next" onclick="nextSlide()">&#10095;</button>
+        <div class="feed-counter" id="feed-idx-counter">Карточка 0 / 0</div>
+        <div class="carousel-counter" id="carousel-counter">Фото 0 / 0</div>
       </div>
 
-      <div class="tags-grid">
-        <div class="tag-item">
-          <div class="tag-label">Ремонт (AI Vision)</div>
-          <div class="tag-val" id="tag-renovation">—</div>
-        </div>
-        <div class="tag-item">
-          <div class="tag-label">Супермаркет пешком</div>
-          <div class="tag-val" id="tag-supermarket">—</div>
-        </div>
-        <div class="tag-item">
-          <div class="tag-label">Авто / Транспорт</div>
-          <div class="tag-val" id="tag-commute">—</div>
-        </div>
-        <div class="tag-item">
-          <div class="tag-label">Животные</div>
-          <div class="tag-val" id="tag-pets">—</div>
-        </div>
-        <div class="tag-item">
-          <div class="tag-label">Окружение / Риски</div>
-          <div class="tag-val" id="tag-hazards">—</div>
-        </div>
-        <div class="tag-item">
-          <div class="tag-label">Тип / Условия</div>
-          <div class="tag-val" id="tag-flags">—</div>
-        </div>
+      <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:10px;">
+        <button class="btn-secondary" style="flex:1;" onclick="prevListing()">◀ Предыдущая</button>
+        <button class="btn-secondary" style="flex:1;" onclick="nextListing()">Следующая ▶</button>
       </div>
 
-      <div style="font-size:13px;color:var(--muted);line-height:1.4;" id="ai-summary"></div>
+      <div class="card">
+        <div id="scam-banner" class="badge-scam"></div>
+        <h1 class="title" id="listing-title">Загрузка объявлений...</h1>
+        <div class="location" id="listing-location">📍 —</div>
+
+        <div class="price-box">
+          <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+            <div class="price-main" id="price-total">—</div>
+            <span class="badge-sqm" id="badge-sqm" style="display:none;">—</span>
+          </div>
+          <div class="badge-price-drop" id="badge-price-drop"></div>
+          <div class="price-sub" id="price-breakdown"></div>
+        </div>
+
+        <div class="tags-grid">
+          <div class="tag-item">
+            <div class="tag-label">Ремонт (AI Vision)</div>
+            <div class="tag-val" id="tag-renovation">—</div>
+          </div>
+          <div class="tag-item">
+            <div class="tag-label">Супермаркет пешком</div>
+            <div class="tag-val" id="tag-supermarket">—</div>
+          </div>
+          <div class="tag-item">
+            <div class="tag-label">Авто / Транспорт</div>
+            <div class="tag-val" id="tag-commute">—</div>
+          </div>
+          <div class="tag-item">
+            <div class="tag-label">Животные</div>
+            <div class="tag-val" id="tag-pets">—</div>
+          </div>
+          <div class="tag-item">
+            <div class="tag-label">Окружение / Риски</div>
+            <div class="tag-val" id="tag-hazards">—</div>
+          </div>
+          <div class="tag-item">
+            <div class="tag-label">Тип / Условия</div>
+            <div class="tag-val" id="tag-flags">—</div>
+          </div>
+        </div>
+
+        <div style="font-size:13px;color:var(--muted);line-height:1.4;" id="ai-summary"></div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title" id="outreach-section-title">✉️ Сообщение арендодателю</div>
+        <textarea class="outreach-textarea" id="outreach-text" readonly></textarea>
+        <button class="btn-primary" style="width:100%;" onclick="copyOutreachMessage()">📋 Скопировать текст</button>
+      </div>
     </div>
 
-    <div class="section-card">
-      <div class="section-title">✉️ Сообщение арендодателю</div>
-      <textarea class="outreach-textarea" id="outreach-text" readonly></textarea>
-      <button class="btn-primary" style="width:100%;" onclick="copyOutreachMessage()">📋 Скопировать текст</button>
+    <div id="feed-empty-state" class="card hidden" style="text-align:center;padding:24px 16px;">
+      <div style="font-size:34px;margin-bottom:8px;">🎉</div>
+      <h2 style="font-size:18px;font-weight:800;margin-bottom:8px;" id="feed-empty-title">Новые карточки закончились</h2>
+      <p style="font-size:13px;color:var(--muted);line-height:1.45;margin-bottom:16px;" id="feed-empty-desc">
+        Автопоиск проверяет новые объявления каждые 2 часа. Вы можете подождать очередное обновление или запустить поиск прямо сейчас.
+      </p>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button class="btn-primary" style="width:100%;padding:12px;" onclick="triggerBackgroundScan('feed-scan-status')">🔍 Искать сейчас</button>
+        <button class="btn-secondary" style="width:100%;padding:11px;" onclick="waitForAutoSearch()">⏳ Подождать автопоиск (каждые 2ч)</button>
+        <button class="btn-secondary hidden" id="btn-reset-feed" style="width:100%;padding:10px;" onclick="resetFeedPosition()">🔄 Посмотреть пролистанные заново</button>
+        <button class="btn-secondary" style="width:100%;padding:10px;" onclick="switchTab('wishlist')">❤️ Открыть избранное</button>
+      </div>
+      <div class="status-banner" id="feed-scan-status"></div>
     </div>
   </div>
 
@@ -652,6 +735,11 @@
 
   <!-- TAB 3: SETTINGS & LEAFLET POLYGON MAP -->
   <div id="panel-settings" class="view-panel">
+    <div class="section-card" id="saved-filters-card">
+      <div class="section-title">📌 Сохранённые фильтры</div>
+      <div id="saved-filters-list" style="font-size:12px;color:var(--muted);">Загрузка фильтров...</div>
+    </div>
+
     <div class="section-card">
       <div class="section-title">📍 Город, тип сделки и бюджет</div>
       <div class="field-group">
@@ -736,19 +824,23 @@
       </div>
       <div class="row-2 field-group">
         <div>
-          <label class="field-lbl">Имя</label>
+          <label class="field-lbl">Имя (для письма)</label>
           <input type="text" id="tenant-name" value="Kirill">
         </div>
         <div>
-          <label class="field-lbl">Человек</label>
-          <input type="number" id="people-count" value="1" min="1" max="10">
+          <label class="field-lbl">Жильцов (для письма)</label>
+          <input type="number" id="people-count" value="1" min="1" max="10" title="Сколько человек будет проживать — подставляется в текст отклика арендодателю">
+          <div style="font-size:10px;color:var(--muted);margin-top:3px;">Подставляется в письмо арендодателю</div>
         </div>
       </div>
       <div class="field-group">
-        <label class="field-lbl">Дата заезда</label>
-        <input type="text" id="move-in-date" value="ASAP / w tym miesiącu">
+        <label class="field-lbl">Название фильтра (необязательно)</label>
+        <input type="text" id="filter-name" placeholder="Например: Варшава аренда до 5000">
       </div>
-      <button class="btn-primary" id="btn-save-settings" style="width:100%;padding:13px;" onclick="saveSettings()">💾 Сохранить настройки</button>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-primary" id="btn-save-settings" style="flex:2;padding:13px;" onclick="saveSettings()">💾 Сохранить настройки</button>
+        <button class="btn-secondary" id="btn-reset-settings" style="flex:1;padding:13px;" onclick="resetCurrentFilters()">🔄 Сбросить</button>
+      </div>
     </div>
   </div>
 
@@ -759,19 +851,67 @@
         <div class="section-title" style="margin-bottom:0;">🛡️ Панель администратора</div>
         <button class="btn-secondary" style="font-size:11px;padding:6px 10px;" onclick="loadAdminUsers()">🔄 Обновить</button>
       </div>
-      <div style="display:flex;gap:8px;margin-bottom:12px;">
-        <button class="btn-primary" style="flex:1;" onclick="triggerBackgroundScan()">🔍 Запустить скан сейчас</button>
+      <div style="display:flex;gap:8px;margin-bottom:8px;">
+        <button class="btn-primary" style="flex:1;" onclick="triggerBackgroundScan('admin-scan-status')">🔍 Запустить скан сейчас</button>
       </div>
+      <div class="status-banner" id="admin-scan-status" style="margin-bottom:10px;"></div>
       <div id="admin-users-list">Загрузка пользователей...</div>
     </div>
   </div>
 </div>
 
-<!-- Fixed Action Bar (only visible in Feed tab) -->
+<!-- Wishlist Detail Modal -->
+<div id="wishlist-detail-modal" class="modal-overlay">
+  <div class="container">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+      <button class="btn-secondary" onclick="closeWishlistDetail()">← Назад в избранное</button>
+      <button class="btn-secondary" id="wish-detail-remove-btn" style="color:#fca5a5;">🗑️ Убрать</button>
+    </div>
+    <div class="carousel-container">
+      <div id="wish-slides-wrapper"></div>
+      <div class="score-badge score-high" id="wish-score-badge">AI Score: —</div>
+      <button class="carousel-btn prev" onclick="prevWishSlide()">&#10094;</button>
+      <button class="carousel-btn next" onclick="nextWishSlide()">&#10095;</button>
+      <div class="carousel-counter" id="wish-carousel-counter">Фото 0 / 0</div>
+    </div>
+    <div class="card">
+      <div id="wish-scam-banner" class="badge-scam"></div>
+      <h1 class="title" id="wish-title">—</h1>
+      <div class="location" id="wish-location">📍 —</div>
+      <div class="price-box">
+        <div style="display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+          <div class="price-main" id="wish-price-total">—</div>
+          <span class="badge-sqm" id="wish-badge-sqm" style="display:none;">—</span>
+        </div>
+        <div class="price-sub" id="wish-price-breakdown"></div>
+      </div>
+      <div class="tags-grid">
+        <div class="tag-item"><div class="tag-label">Ремонт (AI Vision)</div><div class="tag-val" id="wish-tag-renovation">—</div></div>
+        <div class="tag-item"><div class="tag-label">Супермаркет пешком</div><div class="tag-val" id="wish-tag-supermarket">—</div></div>
+        <div class="tag-item"><div class="tag-label">Авто / Транспорт</div><div class="tag-val" id="wish-tag-commute">—</div></div>
+        <div class="tag-item"><div class="tag-label">Животные</div><div class="tag-val" id="wish-tag-pets">—</div></div>
+        <div class="tag-item"><div class="tag-label">Окружение / Риски</div><div class="tag-val" id="wish-tag-hazards">—</div></div>
+        <div class="tag-item"><div class="tag-label">Тип / Условия</div><div class="tag-val" id="wish-tag-flags">—</div></div>
+      </div>
+      <div style="font-size:13px;color:var(--muted);line-height:1.4;" id="wish-ai-summary"></div>
+    </div>
+    <div class="section-card">
+      <div class="section-title" id="wish-outreach-title">✉️ Сообщение арендодателю</div>
+      <textarea class="outreach-textarea" id="wish-outreach-text" readonly></textarea>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-primary" style="flex:1;" onclick="copyWishOutreach()">📋 Скопировать</button>
+        <button class="btn-primary" id="wish-contact-btn" style="flex:1;">💬 Написать</button>
+        <a class="btn-external" id="wish-ext-link" href="#" target="_blank" rel="noopener noreferrer">🔗</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Fixed Action Bar (only visible in Feed tab when card active) -->
 <div class="action-bar" id="feed-action-bar">
   <button class="btn-action btn-pass" onclick="handleCardChoice('pass')">👎 Скрыть</button>
   <button class="btn-action btn-fav" onclick="handleCardChoice('fav')">❤️ В избр.</button>
-  <button class="btn-action btn-seller" onclick="handleCardChoice('seller')">💬 Написать</button>
+  <button class="btn-action btn-seller" id="btn-action-seller" onclick="handleCardChoice('seller')">💬 Написать</button>
   <a class="btn-external" id="btn-seller-link" href="#" target="_blank" rel="noopener noreferrer">🔗</a>
 </div>
 
@@ -799,11 +939,80 @@
   let currentSlide = 0;
   let activePhotos = [];
   let activeFeedFilter = "all";
+  let reachedFeedEnd = false;
+
+  let wishlistItems = [];
+  let wishActivePhotos = [];
+  let wishCurrentSlide = 0;
+  let currentWishItem = null;
+  let pendingDecisions = {};
+  let savedFilters = [];
+  let activePresetId = null;
 
   let map = null;
   let polygonPoints = [];
   let markers = [];
   let polygonLayer = null;
+
+  function getItemId(it) {
+    return String((it && (it.composite_id || it.id)) || "");
+  }
+
+  function isPendingDecision(id, expectedState) {
+    const entry = pendingDecisions[id];
+    if (!entry) return false;
+    if (Date.now() - entry.ts > 25000) {
+      delete pendingDecisions[id];
+      return false;
+    }
+    return expectedState ? entry.state === expectedState : true;
+  }
+
+  function prefsCacheKey() {
+    return "rentsearch_prefs_" + API.getTelegramUser().chat_id;
+  }
+
+  function wishlistCacheKey() {
+    return "rentsearch_wishlist_" + API.getTelegramUser().chat_id;
+  }
+
+  function getLocalPrefs() {
+    try {
+      const raw = localStorage.getItem(prefsCacheKey());
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function setLocalPrefs(prefs) {
+    try {
+      localStorage.setItem(prefsCacheKey(), JSON.stringify(prefs));
+    } catch (_) {}
+  }
+
+  function getLocalWishlist() {
+    try {
+      const raw = localStorage.getItem(wishlistCacheKey()) || localStorage.getItem("rentsearch_wishlist") || "[]";
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function setLocalWishlist(items) {
+    try {
+      const s = JSON.stringify(items);
+      localStorage.setItem(wishlistCacheKey(), s);
+      localStorage.setItem("rentsearch_wishlist", s);
+    } catch (_) {}
+  }
+
+  function updateFeedActionBar(tabName) {
+    const showBar = tabName === "feed" && !reachedFeedEnd && filteredListings.length > 0;
+    document.getElementById("feed-action-bar").style.display = showBar ? "flex" : "none";
+  }
 
   function showToast(msg) {
     const t = document.getElementById("toast");
@@ -813,11 +1022,12 @@
   }
 
   function switchTab(tabName) {
+    closeWishlistDetail();
     ["feed", "wishlist", "settings", "admin"].forEach((name) => {
       document.getElementById("panel-" + name).classList.toggle("active", name === tabName);
       document.getElementById("tab-" + name).classList.toggle("active", name === tabName);
     });
-    document.getElementById("feed-action-bar").style.display = tabName === "feed" ? "flex" : "none";
+    updateFeedActionBar(tabName);
 
     if (tabName === "settings") {
       initMap();
@@ -831,6 +1041,7 @@
         }
       }, 150);
     } else if (tabName === "wishlist") {
+      renderWishlist(wishlistItems.length ? wishlistItems : getLocalWishlist());
       loadWishlist();
     } else if (tabName === "admin") {
       loadAdminUsers();
@@ -841,11 +1052,14 @@
     activeFeedFilter = filterKey;
     document.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
     if (btnEl) btnEl.classList.add("active");
+    reachedFeedEnd = false;
     applyFeedFilter();
   }
 
-  function applyFeedFilter() {
+  function applyFeedFilter(keepIndex) {
     filteredListings = allListings.filter((item) => {
+      const id = getItemId(item);
+      if (isPendingDecision(id)) return false;
       const city = String(item.city || "").toLowerCase();
       const deal = String(item.deal_type || "rent").toLowerCase();
       if (activeFeedFilter === "warsaw") return city.includes("warsaw") || city.includes("warszawa");
@@ -855,34 +1069,143 @@
       if (activeFeedFilter === "drop") return Number(item.price_drop || 0) > 0;
       return true;
     });
-    currentListingIdx = 0;
+    if (!keepIndex) {
+      currentListingIdx = 0;
+      reachedFeedEnd = false;
+    } else if (currentListingIdx >= filteredListings.length) {
+      currentListingIdx = Math.max(0, filteredListings.length - 1);
+      if (filteredListings.length === 0) reachedFeedEnd = true;
+    }
     document.getElementById("feed-count").textContent = filteredListings.length;
     renderCurrentListing();
   }
 
   function nextListing() {
-    if (filteredListings.length <= 1) return;
-    currentListingIdx = (currentListingIdx + 1) % filteredListings.length;
+    if (filteredListings.length === 0) {
+      reachedFeedEnd = true;
+      renderCurrentListing();
+      return;
+    }
+    if (currentListingIdx >= filteredListings.length - 1) {
+      reachedFeedEnd = true;
+      renderCurrentListing();
+      return;
+    }
+    reachedFeedEnd = false;
+    currentListingIdx += 1;
     renderCurrentListing();
   }
 
   function prevListing() {
-    if (filteredListings.length <= 1) return;
-    currentListingIdx = (currentListingIdx - 1 + filteredListings.length) % filteredListings.length;
+    if (filteredListings.length === 0) return;
+    if (reachedFeedEnd) {
+      reachedFeedEnd = false;
+      currentListingIdx = filteredListings.length - 1;
+      renderCurrentListing();
+      return;
+    }
+    if (currentListingIdx > 0) {
+      currentListingIdx -= 1;
+      renderCurrentListing();
+    }
+  }
+
+  function resetFeedPosition() {
+    if (filteredListings.length === 0) return;
+    reachedFeedEnd = false;
+    currentListingIdx = 0;
     renderCurrentListing();
   }
 
-  function renderCurrentListing() {
-    const item = filteredListings[currentListingIdx];
-    const totalCount = filteredListings.length || 0;
-    document.getElementById("feed-idx-counter").textContent = totalCount > 0 ? `Карточка ${currentListingIdx + 1} / ${totalCount}` : "Нет карточек";
+  function waitForAutoSearch() {
+    showToast("⏳ Ок! Бот сам пришлёт новые варианты, когда найдёт.");
+  }
 
-    if (!item) {
-      document.getElementById("listing-title").textContent = "По выбранным фильтрам пока нет объявлений";
-      document.getElementById("price-total").textContent = "—";
-      document.getElementById("ai-summary").textContent = "Попробуйте изменить фильтр или запустить сканирование.";
+  function buildOutreachData(item) {
+    const deal = String(item.deal_type || "rent").toLowerCase();
+    const isBuy = deal === "buy" || deal === "sale";
+    const curr = String(item.currency || "").toUpperCase();
+    const country = String(item.country || "").toLowerCase();
+    const city = String(item.city || "").toLowerCase();
+    const title = String(item.title || (isBuy ? "property" : "apartment")).trim();
+    const name = document.getElementById("tenant-name").value.trim() || "Kirill";
+    const people = parseInt(document.getElementById("people-count").value, 10) || 1;
+
+    const isPoland = country.includes("poland") || country.includes("polska") || curr === "PLN" || /warsaw|warszawa|krakow|kraków|gdansk|gdańsk|wroclaw|wrocław|poznan|poznań|lodz|łódź/.test(city);
+    const isItaly = country.includes("ital") || /venez|venice|mestre|milan|milano|rom[ae]|torino|napoli|bologna|firenze/.test(city) || (!isPoland && curr === "EUR" && !/berlin|munich|münchen|vienna|wien|madrid|barcelona|paris/.test(city));
+    const isGermany = country.includes("german") || country.includes("deutsch") || country.includes("austria") || /berlin|munich|münchen|hamburg|vienna|wien/.test(city);
+
+    let text = "";
+    if (isPoland) {
+      text = isBuy
+        ? `Dzień dobry!\nJestem zainteresowany/a zakupem nieruchomości "${title}". Czy oferta jest nadal aktualna i kiedy można umówić się na prezentację?\nPozdrawiam serdecznie, ${name}.`
+        : `Dzień dobry!\nNazywam się ${name} (${people} os.). Zauważyłem Państwa ogłoszenie wynajmu "${title}". Czy oferta jest aktualna i kiedy moglibyśmy umówić się na oglądanie?\nPozdrawiam serdecznie!`;
+    } else if (isItaly) {
+      text = isBuy
+        ? `Buongiorno!\nSono interessato/a all'acquisto dell'immobile "${title}". È ancora disponibile e sarebbe possibile fissare una visita?\nCordiali saluti, ${name}.`
+        : `Buongiorno!\nMi chiamo ${name} (${people} pers.). Ho visto il Suo annuncio "${title}" e sarei interessato/a a fissare una visita per l'affitto.\nCordiali saluti!`;
+    } else if (isGermany) {
+      text = isBuy
+        ? `Guten Tag!\nIch interessiere mich für den Kauf der Immobilie "${title}". Ist das Angebot noch verfügbar und wann wäre eine Besichtigung möglich?\nMit freundlichen Grüßen, ${name}.`
+        : `Guten Tag!\nMein Name ist ${name} (${people} Pers.). Ich interessiere mich für die Anmietung von "${title}". Ist eine Besichtigung möglich?\nMit freundlichen Grüßen!`;
+    } else {
+      text = isBuy
+        ? `Hello!\nI am interested in purchasing "${title}". Is it still available, and when could we schedule a viewing?\nBest regards, ${name}.`
+        : `Hello!\nMy name is ${name} (${people} pers.). I saw your rental listing "${title}" and would love to schedule a viewing.\nBest regards!`;
+    }
+
+    return {
+      isBuy,
+      sectionTitle: isBuy ? "✉️ Сообщение продавцу" : "✉️ Сообщение арендодателю",
+      actionLabel: isBuy ? "💬 Продавцу" : "💬 Написать",
+      text,
+    };
+  }
+
+  function renderSlidesInto(wrapperEl, counterEl, photos) {
+    wrapperEl.innerHTML = "";
+    if (!Array.isArray(photos) || photos.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "photo-empty";
+      empty.innerHTML = `<div style="font-size:28px;">📷</div><div>Фотографии не приложены к объявлению</div>`;
+      wrapperEl.appendChild(empty);
+      counterEl.textContent = "Нет фото";
+      return [];
+    }
+    photos.forEach((src, i) => {
+      const img = document.createElement("img");
+      img.src = API.sanitizeUrl(src);
+      img.className = "carousel-slide" + (i === 0 ? " active" : "");
+      img.alt = `Photo ${i + 1}`;
+      wrapperEl.appendChild(img);
+    });
+    counterEl.textContent = `Фото 1 / ${photos.length}`;
+    return photos;
+  }
+
+  function renderCurrentListing() {
+    const cardView = document.getElementById("feed-card-view");
+    const emptyState = document.getElementById("feed-empty-state");
+    const isFeedTab = document.getElementById("panel-feed").classList.contains("active");
+
+    if (filteredListings.length === 0 || reachedFeedEnd) {
+      cardView.classList.add("hidden");
+      emptyState.classList.remove("hidden");
+      document.getElementById("feed-empty-title").textContent = filteredListings.length === 0
+        ? "Новых объявлений пока нет"
+        : "Новые карточки закончились";
+      document.getElementById("btn-reset-feed").classList.toggle("hidden", filteredListings.length === 0);
+      if (isFeedTab) updateFeedActionBar("feed");
       return;
     }
+
+    cardView.classList.remove("hidden");
+    emptyState.classList.add("hidden");
+    if (isFeedTab) updateFeedActionBar("feed");
+
+    const item = filteredListings[currentListingIdx];
+    const totalCount = filteredListings.length;
+    document.getElementById("feed-idx-counter").textContent = `Карточка ${currentListingIdx + 1} / ${totalCount}`;
 
     document.getElementById("listing-title").textContent = item.title || "Объявление";
     document.getElementById("listing-location").textContent = `📍 ${item.city || ""} (${item.source || "web"})`;
@@ -942,32 +1265,22 @@
     const safeLink = API.sanitizeUrl(item.url);
     document.getElementById("btn-seller-link").href = safeLink;
 
-    const isItaly = curr === "EUR" || String(item.country || "").toLowerCase().includes("ital");
-    const tenantName = document.getElementById("tenant-name").value.trim() || "Kirill";
-    const people = document.getElementById("people-count").value || 1;
-    const moveDate = document.getElementById("move-in-date").value.trim() || "ASAP";
-    document.getElementById("outreach-text").value = isItaly
-      ? `Buongiorno!\nMi chiamo ${tenantName} (${people} pers.). Ho visto il Suo annuncio "${item.title || "appartamento"}". Sarei interessato a fissare una visita (${moveDate}).\nCordiali saluti!`
-      : `Dzień dobry!\nNazywam się ${tenantName} (${people} os.). Zauważyłem Państwa ogłoszenie "${item.title || "mieszkanie"}". Czy moglibyśmy umówić się na oglądanie (${moveDate})?\nPozdrawiam serdecznie!`;
+    const outreach = buildOutreachData(item);
+    document.getElementById("outreach-section-title").textContent = outreach.sectionTitle;
+    document.getElementById("btn-action-seller").textContent = outreach.actionLabel;
+    document.getElementById("outreach-text").value = outreach.text;
 
-    activePhotos = Array.isArray(item.photos) && item.photos.length > 0
-      ? item.photos
-      : ["https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=800"];
+    const realPhotos = Array.isArray(item.photos) ? item.photos.filter(Boolean) : [];
     currentSlide = 0;
-    const wrapper = document.getElementById("slides-wrapper");
-    wrapper.innerHTML = "";
-    activePhotos.forEach((src, i) => {
-      const img = document.createElement("img");
-      img.src = API.sanitizeUrl(src);
-      img.className = "carousel-slide" + (i === 0 ? " active" : "");
-      img.alt = `Photo ${i + 1}`;
-      wrapper.appendChild(img);
-    });
-    updatePhotoCounter();
+    activePhotos = renderSlidesInto(
+      document.getElementById("slides-wrapper"),
+      document.getElementById("carousel-counter"),
+      realPhotos
+    );
   }
 
   function updatePhotoCounter() {
-    document.getElementById("carousel-counter").textContent = `Фото ${currentSlide + 1} / ${activePhotos.length || 1}`;
+    document.getElementById("carousel-counter").textContent = activePhotos.length ? `Фото ${currentSlide + 1} / ${activePhotos.length}` : "Нет фото";
   }
 
   function nextSlide() {
@@ -988,8 +1301,7 @@
     updatePhotoCounter();
   }
 
-  function copyOutreachMessage(onDone) {
-    const txt = document.getElementById("outreach-text").value;
+  function copyOutreachText(txt, onDone) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(txt).then(() => {
         showToast("✅ Текст скопирован!");
@@ -1004,10 +1316,14 @@
     }
   }
 
-  async function handleCardChoice(action) {
+  function copyOutreachMessage(onDone) {
+    copyOutreachText(document.getElementById("outreach-text").value, onDone);
+  }
+
+  function handleCardChoice(action) {
     const item = filteredListings[currentListingIdx];
     if (!item) return;
-    const lid = item.composite_id || item.id;
+    const lid = getItemId(item);
 
     if (action === "seller") {
       copyOutreachMessage(() => {
@@ -1021,71 +1337,226 @@
     }
 
     if (action === "fav") {
-      try { await API.setDecision(lid, "wishlist"); } catch (_) {}
-      saveLocalWishlist(item);
-      showToast("❤️ Сохранено в избранное!");
-      loadWishlist();
-    } else if (action === "pass") {
-      try { await API.setDecision(lid, "archived"); } catch (_) {}
-      allListings = allListings.filter((x) => (x.composite_id || x.id) !== lid);
-      applyFeedFilter();
-      showToast("👎 Скрыто в архив");
-    }
-  }
-
-  function saveLocalWishlist(item) {
-    try {
-      const items = JSON.parse(localStorage.getItem("rentsearch_wishlist") || "[]");
-      const id = item.composite_id || item.id;
-      if (!items.some((x) => (x.composite_id || x.id) === id)) {
-        items.unshift(item);
-        localStorage.setItem("rentsearch_wishlist", JSON.stringify(items));
+      pendingDecisions[lid] = { state: "wishlist", ts: Date.now() };
+      allListings = allListings.filter((x) => getItemId(x) !== lid);
+      if (!wishlistItems.some((x) => getItemId(x) === lid)) {
+        wishlistItems.unshift(item);
       }
-    } catch (_) {}
+      setLocalWishlist(wishlistItems);
+      applyFeedFilter(true);
+      renderWishlist(wishlistItems);
+      showToast("❤️ Добавлено в избранное!");
+      API.setDecision(lid, "wishlist").catch(() => {});
+    } else if (action === "pass") {
+      pendingDecisions[lid] = { state: "archived", ts: Date.now() };
+      allListings = allListings.filter((x) => getItemId(x) !== lid);
+      applyFeedFilter(true);
+      showToast("👎 Скрыто в архив");
+      API.setDecision(lid, "archived").catch(() => {});
+    }
   }
 
-  async function loadWishlist() {
-    let items = [];
-    try {
-      const res = await API.getWishlist();
-      if (Array.isArray(res.listings)) items = res.listings;
-      else if (Array.isArray(res.items)) items = res.items;
-    } catch (_) {}
-
-    if (items.length === 0) {
-      try {
-        items = JSON.parse(localStorage.getItem("rentsearch_wishlist") || "[]");
-      } catch (_) {}
-    }
-
-    document.getElementById("wishlist-count").textContent = items.length;
+  function renderWishlist(items) {
+    const list = Array.isArray(items) ? items : [];
+    document.getElementById("wishlist-count").textContent = list.length;
     const container = document.getElementById("wishlist-container");
-    if (!items.length) {
+    if (!list.length) {
       container.innerHTML = `<div class="card" style="text-align:center;color:var(--muted);">❤️ Пока пусто. Нажимайте «❤️ В избр.» на карточках.</div>`;
       return;
     }
-    container.innerHTML = items.map((it) => {
+    container.innerHTML = list.map((it) => {
+      const lid = getItemId(it);
+      const escLid = API.escapeHtml(lid).replace(/'/g, "&#39;");
       const curr = API.escapeHtml(it.currency || "PLN");
       const price = Number(it.true_monthly_cost || it.effective_price || it.price_pln || it.price_eur || 0).toLocaleString();
-      const link = API.escapeHtml(API.sanitizeUrl(it.url));
+      const thumb = Array.isArray(it.photos) && it.photos[0] ? `<img class="wishlist-thumb" src="${API.escapeHtml(API.sanitizeUrl(it.photos[0]))}" alt="" onclick="openWishlistDetail('${escLid}')">` : "";
+      const outreach = buildOutreachData(it);
       return `
         <div class="list-item">
-          <div class="list-header">
-            <div style="font-weight:700;font-size:14px;">${API.escapeHtml(it.title || "Квартира")}</div>
-            <div style="font-weight:800;color:#60a5fa;white-space:nowrap;">${price} ${curr}</div>
+          <div class="wishlist-row">
+            ${thumb}
+            <div style="flex:1;min-width:0;">
+              <div class="list-header">
+                <div style="font-weight:700;font-size:14px;cursor:pointer;" onclick="openWishlistDetail('${escLid}')">${API.escapeHtml(it.title || "Квартира")}</div>
+                <div style="font-weight:800;color:#60a5fa;white-space:nowrap;">${price} ${curr}</div>
+              </div>
+              <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">
+                📍 ${API.escapeHtml(it.city || "")} • 🚗 ~${Math.round(it.center_duration_min || 18)} мин • AI ${Number(it.suitability_score || 0)}/100
+              </div>
+            </div>
           </div>
-          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">
-            📍 ${API.escapeHtml(it.city || "")} | 🚗 ~${Math.round(it.center_duration_min || 18)} мин | 🚌 ~${Math.round(it.transit_duration_min || 28)} мин
-          </div>
-          <div style="display:flex;gap:8px;">
-            <a class="btn-secondary" style="flex:1;text-align:center;text-decoration:none;" href="${link}" target="_blank" rel="noopener noreferrer">🔗 На сайт</a>
+          <div style="display:flex;gap:6px;margin-top:4px;">
+            <button class="btn-primary" style="flex:1.2;padding:7px;font-size:12px;" onclick="openWishlistDetail('${escLid}')">👁 Карточка</button>
+            <button class="btn-secondary" style="flex:1;padding:7px;font-size:12px;" onclick="contactWishlistItem('${escLid}')">${API.escapeHtml(outreach.actionLabel)}</button>
+            <button class="btn-secondary" style="padding:7px 10px;font-size:12px;color:#fca5a5;" onclick="removeFromWishlist('${escLid}')">🗑️ Убрать</button>
           </div>
         </div>
       `;
     }).join("");
   }
 
-  // --- Leaflet Polygon Map ---
+  async function loadWishlist() {
+    const localItems = getLocalWishlist();
+    if (!wishlistItems.length && localItems.length) {
+      wishlistItems = localItems.filter((it) => !isPendingDecision(getItemId(it), "archived"));
+      renderWishlist(wishlistItems);
+    }
+    try {
+      const res = await API.getWishlist();
+      const serverList = Array.isArray(res.listings) ? res.listings : (Array.isArray(res.items) ? res.items : null);
+      if (serverList) {
+        const merged = [];
+        const seen = new Set();
+        wishlistItems.forEach((it) => {
+          const id = getItemId(it);
+          if (isPendingDecision(id, "wishlist") && !seen.has(id)) {
+            seen.add(id);
+            merged.push(it);
+          }
+        });
+        serverList.forEach((it) => {
+          const id = getItemId(it);
+          if (!id || seen.has(id) || isPendingDecision(id, "archived")) return;
+          seen.add(id);
+          merged.push(it);
+        });
+        wishlistItems = merged;
+        setLocalWishlist(wishlistItems);
+        renderWishlist(wishlistItems);
+        return;
+      }
+    } catch (_) {}
+    renderWishlist(wishlistItems);
+  }
+
+  function findWishlistItem(lid) {
+    return wishlistItems.find((x) => getItemId(x) === lid);
+  }
+
+  function contactWishlistItem(lid) {
+    const item = findWishlistItem(lid);
+    if (!item) return;
+    const outreach = buildOutreachData(item);
+    copyOutreachText(outreach.text, () => {
+      const u = API.sanitizeUrl(item.url);
+      if (u !== "#") {
+        if (tg && tg.openLink) tg.openLink(u);
+        else window.open(u, "_blank");
+      }
+    });
+  }
+
+  function removeFromWishlist(lid) {
+    pendingDecisions[lid] = { state: "archived", ts: Date.now() };
+    wishlistItems = wishlistItems.filter((x) => getItemId(x) !== lid);
+    setLocalWishlist(wishlistItems);
+    renderWishlist(wishlistItems);
+    if (currentWishItem && getItemId(currentWishItem) === lid) {
+      closeWishlistDetail();
+    }
+    showToast("🗑️ Убрано из избранного");
+    API.setDecision(lid, "archived").catch(() => {});
+  }
+
+  function openWishlistDetail(lid) {
+    const item = findWishlistItem(lid);
+    if (!item) return;
+    currentWishItem = item;
+    wishCurrentSlide = 0;
+
+    document.getElementById("wish-title").textContent = item.title || "Объявление";
+    document.getElementById("wish-location").textContent = `📍 ${item.city || ""} (${item.source || "web"})`;
+    const curr = item.currency || (String(item.country || "").toLowerCase().includes("ital") ? "EUR" : "PLN");
+    const totalCost = Number(item.true_monthly_cost || item.effective_price || item.price_pln || item.price_eur || 0);
+    const base = Number(item.price_pln || item.price_eur || item.effective_price || 0);
+    const admin = Number(item.admin_fee || 0);
+    const dealLabel = (item.deal_type || "rent") === "buy" ? "" : " / мес";
+    document.getElementById("wish-price-total").textContent = `${totalCost.toLocaleString()} ${curr}${dealLabel}`;
+    document.getElementById("wish-price-breakdown").textContent = `База: ${base.toLocaleString()} ${curr} • Чинш/сборы: ${admin.toLocaleString()} ${curr} • ${item.area_sqm || "—"} м²`;
+
+    const sqmBadge = document.getElementById("wish-badge-sqm");
+    const sqmVal = item.price_per_sqm || ((item.area_sqm > 0 && base > 0) ? Math.round((base / item.area_sqm) * 10) / 10 : null);
+    if (sqmVal) {
+      sqmBadge.textContent = `${Number(sqmVal).toLocaleString()} ${curr === "PLN" ? "zł/m²" : curr + "/m²"}`;
+      sqmBadge.style.display = "inline-block";
+    } else {
+      sqmBadge.style.display = "none";
+    }
+
+    const scamBanner = document.getElementById("wish-scam-banner");
+    const scamWarns = Array.isArray(item.scam_warnings) ? item.scam_warnings : [];
+    if (scamWarns.length > 0) {
+      scamBanner.textContent = "🛡️ Безопасность: " + scamWarns.join("; ");
+      scamBanner.style.display = "block";
+    } else {
+      scamBanner.style.display = "none";
+    }
+
+    document.getElementById("wish-tag-renovation").textContent = item.renovation_grade ? `✨ ${item.renovation_grade}` : "Standard";
+    document.getElementById("wish-tag-supermarket").textContent = item.supermarket_name ? `🛒 ${item.supermarket_name} (${Math.round(item.supermarket_walk_min || 5)} мин)` : "🛒 Рядом";
+    const carM = Math.round(item.center_duration_min || 18);
+    const transM = Math.round(item.transit_duration_min || (carM * 1.4 + 4));
+    document.getElementById("wish-tag-commute").textContent = `🚗 ${carM} мин | 🚌 ${transM} мин`;
+    document.getElementById("wish-tag-pets").textContent = `🐾 ${item.pet_policy || "Unknown"}`;
+    const hazards = item.hazard_flags && item.hazard_flags !== "None" && item.hazard_flags !== "Not Evaluated" ? `⚠️ ${item.hazard_flags}` : `🌿 Парков: ${item.parks_count || 0}`;
+    document.getElementById("wish-tag-hazards").textContent = hazards;
+    document.getElementById("wish-tag-flags").textContent = `${(item.deal_type || "rent").toUpperCase()} / ${item.property_type || "apartment"}`;
+    document.getElementById("wish-ai-summary").textContent = item.ai_summary || item.description || "";
+
+    const score = Number(item.suitability_score || 0);
+    const scoreBadge = document.getElementById("wish-score-badge");
+    scoreBadge.textContent = `AI Score: ${score}/100`;
+    scoreBadge.className = "score-badge " + (score >= 80 ? "score-high" : score >= 60 ? "score-med" : "score-low");
+
+    const outreach = buildOutreachData(item);
+    document.getElementById("wish-outreach-title").textContent = outreach.sectionTitle;
+    document.getElementById("wish-outreach-text").value = outreach.text;
+    const contactBtn = document.getElementById("wish-contact-btn");
+    contactBtn.textContent = outreach.actionLabel;
+    contactBtn.onclick = () => contactWishlistItem(lid);
+    document.getElementById("wish-ext-link").href = API.sanitizeUrl(item.url);
+    document.getElementById("wish-detail-remove-btn").onclick = () => removeFromWishlist(lid);
+
+    const realPhotos = Array.isArray(item.photos) ? item.photos.filter(Boolean) : [];
+    wishActivePhotos = renderSlidesInto(
+      document.getElementById("wish-slides-wrapper"),
+      document.getElementById("wish-carousel-counter"),
+      realPhotos
+    );
+
+    const modal = document.getElementById("wishlist-detail-modal");
+    modal.classList.add("open");
+    modal.scrollTop = 0;
+  }
+
+  function closeWishlistDetail() {
+    document.getElementById("wishlist-detail-modal").classList.remove("open");
+    currentWishItem = null;
+  }
+
+  function copyWishOutreach() {
+    copyOutreachText(document.getElementById("wish-outreach-text").value);
+  }
+
+  function nextWishSlide() {
+    const slides = document.querySelectorAll("#wishlist-detail-modal .carousel-slide");
+    if (slides.length <= 1) return;
+    slides[wishCurrentSlide].classList.remove("active");
+    wishCurrentSlide = (wishCurrentSlide + 1) % slides.length;
+    slides[wishCurrentSlide].classList.add("active");
+    document.getElementById("wish-carousel-counter").textContent = `Фото ${wishCurrentSlide + 1} / ${wishActivePhotos.length}`;
+  }
+
+  function prevWishSlide() {
+    const slides = document.querySelectorAll("#wishlist-detail-modal .carousel-slide");
+    if (slides.length <= 1) return;
+    slides[wishCurrentSlide].classList.remove("active");
+    wishCurrentSlide = (wishCurrentSlide - 1 + slides.length) % slides.length;
+    slides[wishCurrentSlide].classList.add("active");
+    document.getElementById("wish-carousel-counter").textContent = `Фото ${wishCurrentSlide + 1} / ${wishActivePhotos.length}`;
+  }
+
+  // --- Leaflet Polygon Map & Saved Filter Presets ---
   function updatePolygonInfo() {
     const info = document.getElementById("polygon-info");
     if (!info) return;
@@ -1153,63 +1624,183 @@
     recenterMap();
   }
 
-  function applyPreferencesToForm(prefs) {
-    if (!prefs) return;
-    if (prefs.city) { document.getElementById("city-select").value = prefs.city; onCityChange(); }
-    if (prefs.deal_type) document.getElementById("deal-type-select").value = prefs.deal_type;
-    if (prefs.property_type) document.getElementById("property-type-select").value = prefs.property_type;
-    if (prefs.min_price != null) document.getElementById("min-price").value = prefs.min_price;
-    if (prefs.max_price != null) document.getElementById("max-price").value = prefs.max_price;
-    if (prefs.pets_required != null) document.getElementById("pets-switch").checked = Boolean(prefs.pets_required);
-    if (prefs.tenant_name) document.getElementById("tenant-name").value = prefs.tenant_name;
-    if (prefs.people_count) document.getElementById("people-count").value = prefs.people_count;
-    if (prefs.move_in_date) document.getElementById("move-in-date").value = prefs.move_in_date;
-    if (prefs.schedule_interval_hours != null) {
-      const s = document.querySelector(`input[name="schedule"][value="${prefs.schedule_interval_hours}"]`);
-      if (s) s.checked = true;
-    }
-    if (Array.isArray(prefs.boundary_polygon) && prefs.boundary_polygon.length >= 3) {
-      initMap();
-      clearPolygon();
-      prefs.boundary_polygon.forEach((pt) => addVertex(Number(pt[0]), Number(pt[1])));
-      const settingsPanel = document.getElementById("panel-settings");
-      if (polygonLayer && map && settingsPanel && settingsPanel.classList.contains("active")) {
-        try { map.fitBounds(polygonLayer.getBounds(), { padding: [20, 20], maxZoom: 14 }); } catch (_) {}
-      }
-    }
+  function buildPresetLabel(p) {
+    if (p.label && p.label.trim()) return p.label.trim();
+    const cityNames = { warsaw: "🇵🇱 Варшава", venezia: "🇮🇹 Венеция", all: "🌍 Все города" };
+    const dealNames = { rent: "Аренда", buy: "Покупка", all: "Любая сделка" };
+    const propNames = { apartment: "Квартира", house: "Дом", all: "Любое жильё" };
+    const curr = p.currency || (p.city === "venezia" ? "EUR" : "PLN");
+    const budget = (p.min_price || p.max_price)
+      ? ` • ${p.min_price || 0}–${p.max_price || "∞"} ${curr}`
+      : "";
+    const poly = Array.isArray(p.boundary_polygon) && p.boundary_polygon.length >= 3
+      ? ` • Полигон ${p.boundary_polygon.length} т.`
+      : "";
+    return `${cityNames[p.city] || p.city} • ${dealNames[p.deal_type] || p.deal_type} • ${propNames[p.property_type] || p.property_type}${budget}${poly}`;
   }
 
-  async function saveSettings() {
+  function renderSavedFilters() {
+    const container = document.getElementById("saved-filters-list");
+    if (!container) return;
+    if (!Array.isArray(savedFilters) || savedFilters.length === 0) {
+      container.innerHTML = `<div style="color:var(--muted);font-size:12px;">Пока нет сохранённых фильтров. Настройте параметры ниже и нажмите «💾 Сохранить настройки».</div>`;
+      return;
+    }
+    container.innerHTML = savedFilters.map((f) => {
+      const fid = API.escapeHtml(f.id || "").replace(/'/g, "&#39;");
+      const isAct = f.id && f.id === activePresetId;
+      const details = [
+        f.pets_required ? "🐾 Можно с животными" : "",
+        f.max_commute_min && f.max_commute_min < 900 ? `🚗 ≤ ${f.max_commute_min} мин` : "",
+        f.max_supermarket_walk_min && f.max_supermarket_walk_min < 900 ? `🛒 ≤ ${f.max_supermarket_walk_min} мин` : ""
+      ].filter(Boolean).join(" • ");
+      return `
+        <div class="preset-item ${isAct ? "active-preset" : ""}">
+          <div style="font-weight:700;font-size:13px;margin-bottom:4px;">${isAct ? "✅ " : ""}${API.escapeHtml(buildPresetLabel(f))}</div>
+          ${details ? `<div style="font-size:11px;color:var(--muted);margin-bottom:6px;">${API.escapeHtml(details)}</div>` : ""}
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn-primary" style="flex:1;padding:6px;font-size:12px;" onclick="applySavedPreset('${fid}')">✅ Применить</button>
+            <button type="button" class="btn-secondary" style="padding:6px 10px;font-size:12px;color:#fca5a5;" onclick="deleteSavedPreset('${fid}')">🗑️ Удалить</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function collectFormPayload() {
     const city = document.getElementById("city-select").value;
-    const payload = {
-      action: "save_settings",
+    const minVal = parseFloat(document.getElementById("min-price").value);
+    const maxVal = parseFloat(document.getElementById("max-price").value);
+    return {
       city,
       deal_type: document.getElementById("deal-type-select").value,
       property_type: document.getElementById("property-type-select").value,
       country: city === "venezia" ? "italy" : "poland",
       currency: city === "venezia" ? "EUR" : "PLN",
-      min_price: parseFloat(document.getElementById("min-price").value) || null,
-      max_price: parseFloat(document.getElementById("max-price").value) || null,
+      min_price: Number.isFinite(minVal) ? minVal : null,
+      max_price: Number.isFinite(maxVal) ? maxVal : null,
       max_commute_min: parseFloat(document.querySelector('input[name="commute"]:checked')?.value || 30),
       max_supermarket_walk_min: parseFloat(document.querySelector('input[name="market"]:checked')?.value || 10),
       pets_required: document.getElementById("pets-switch").checked,
       schedule_interval_hours: parseInt(document.querySelector('input[name="schedule"]:checked')?.value || 2, 10),
       tenant_name: document.getElementById("tenant-name").value.trim() || "Kirill",
       people_count: parseInt(document.getElementById("people-count").value, 10) || 1,
-      move_in_date: document.getElementById("move-in-date").value.trim() || "ASAP",
       boundary_polygon: polygonPoints.length >= 3 ? polygonPoints.map((p) => [Number(p[0].toFixed(6)), Number(p[1].toFixed(6))]) : null,
     };
+  }
 
+  function applyPreferencesToForm(prefs) {
+    if (!prefs) return;
+    if (prefs.city) { document.getElementById("city-select").value = prefs.city; onCityChange(); }
+    if (prefs.deal_type) document.getElementById("deal-type-select").value = prefs.deal_type;
+    if (prefs.property_type) document.getElementById("property-type-select").value = prefs.property_type;
+    document.getElementById("min-price").value = prefs.min_price != null ? prefs.min_price : "";
+    document.getElementById("max-price").value = prefs.max_price != null ? prefs.max_price : "";
+    if (prefs.max_commute_min != null) {
+      const c = document.querySelector(`input[name="commute"][value="${prefs.max_commute_min}"]`);
+      if (c) c.checked = true;
+    }
+    if (prefs.max_supermarket_walk_min != null) {
+      const m = document.querySelector(`input[name="market"][value="${prefs.max_supermarket_walk_min}"]`);
+      if (m) m.checked = true;
+    }
+    if (prefs.pets_required != null) document.getElementById("pets-switch").checked = Boolean(prefs.pets_required);
+    if (prefs.tenant_name) document.getElementById("tenant-name").value = prefs.tenant_name;
+    if (prefs.people_count != null) document.getElementById("people-count").value = prefs.people_count;
+    if (prefs.schedule_interval_hours != null) {
+      const s = document.querySelector(`input[name="schedule"][value="${prefs.schedule_interval_hours}"]`);
+      if (s) s.checked = true;
+    }
+    if (Array.isArray(prefs.saved_filters)) {
+      savedFilters = prefs.saved_filters;
+    }
+    if (prefs.active_preset_id !== undefined) {
+      activePresetId = prefs.active_preset_id;
+    }
+
+    initMap();
+    clearPolygon();
+    if (Array.isArray(prefs.boundary_polygon) && prefs.boundary_polygon.length >= 3) {
+      prefs.boundary_polygon.forEach((pt) => addVertex(Number(pt[0]), Number(pt[1])));
+      const settingsPanel = document.getElementById("panel-settings");
+      if (polygonLayer && map && settingsPanel && settingsPanel.classList.contains("active")) {
+        try { map.fitBounds(polygonLayer.getBounds(), { padding: [20, 20], maxZoom: 14 }); } catch (_) {}
+      }
+    }
+    renderSavedFilters();
+  }
+
+  async function persistPreferences(payload, toastMessage) {
+    payload.updated_at = new Date().toISOString();
+    payload.saved_filters = savedFilters;
+    payload.active_preset_id = activePresetId;
+    setLocalPrefs(payload);
+    renderSavedFilters();
+    showToast(toastMessage || "✅ Настройки сохранены!");
     try {
       await API.savePreferences(payload);
-      showToast("✅ Настройки сохранены!");
     } catch (e) {
-      showToast("⚠️ Ошибка сохранения: " + e.message);
+      showToast("⚠️ Сохранено локально, ошибка облака: " + e.message);
     }
+  }
 
-    if (tg && tg.sendData) {
-      try { tg.sendData(JSON.stringify(payload)); } catch (_) {}
-    }
+  async function saveSettings() {
+    const payload = collectFormPayload();
+    const customName = document.getElementById("filter-name").value.trim();
+    const presetObj = Object.assign({}, payload, {
+      id: "flt_" + Date.now(),
+      label: customName || buildPresetLabel(payload),
+    });
+    savedFilters = [presetObj].concat(
+      savedFilters.filter((x) => x.label !== presetObj.label)
+    ).slice(0, 10);
+    activePresetId = presetObj.id;
+    document.getElementById("filter-name").value = "";
+    await persistPreferences(payload, "✅ Настройки и фильтр сохранены!");
+  }
+
+  async function applySavedPreset(fid) {
+    const preset = savedFilters.find((x) => x.id === fid);
+    if (!preset) return;
+    activePresetId = fid;
+    const nextPrefs = Object.assign({}, preset, {
+      saved_filters: savedFilters,
+      active_preset_id: fid,
+    });
+    applyPreferencesToForm(nextPrefs);
+    await persistPreferences(nextPrefs, "✅ Фильтр применён!");
+  }
+
+  async function deleteSavedPreset(fid) {
+    savedFilters = savedFilters.filter((x) => x.id !== fid);
+    if (activePresetId === fid) activePresetId = null;
+    const payload = collectFormPayload();
+    await persistPreferences(payload, "🗑️ Фильтр удалён");
+  }
+
+  async function resetCurrentFilters() {
+    activePresetId = null;
+    const blank = {
+      city: "all",
+      deal_type: "all",
+      property_type: "all",
+      country: "poland",
+      currency: "PLN",
+      min_price: null,
+      max_price: null,
+      max_commute_min: 999,
+      max_supermarket_walk_min: 999,
+      pets_required: false,
+      schedule_interval_hours: 2,
+      tenant_name: document.getElementById("tenant-name").value.trim() || "Kirill",
+      people_count: parseInt(document.getElementById("people-count").value, 10) || 1,
+      boundary_polygon: null,
+      saved_filters: savedFilters,
+      active_preset_id: null,
+    };
+    document.getElementById("filter-name").value = "";
+    applyPreferencesToForm(blank);
+    await persistPreferences(blank, "🔄 Фильтры сброшены");
   }
 
   // --- Admin Panel ---
@@ -1258,13 +1849,32 @@
     }
   }
 
-  async function triggerBackgroundScan() {
+  async function triggerBackgroundScan(bannerId) {
     const city = document.getElementById("city-select").value || "all";
+    const banner = bannerId ? document.getElementById(bannerId) : null;
+    if (banner) {
+      banner.classList.add("show");
+      banner.textContent = "⏳ Отправляем запрос на сканирование...";
+    }
     try {
       const res = await API.triggerScan(city);
-      showToast(res.message || "🔍 Скан запущен!");
+      const msg = res.message || "🔍 Скан запущен!";
+      const ok = res.status === "ok" || res.status === "success";
+      showToast(ok ? "🔍 Скан запущен!" : "ℹ️ Проверьте статус");
+      if (banner) {
+        banner.classList.add("show");
+        if (ok) {
+          banner.textContent = "✅ " + msg + " Новые варианты придут в бота через ~3–4 минуты.";
+        } else {
+          banner.innerHTML = `ℹ️ ${API.escapeHtml(msg)}<br><a href="https://github.com/horobetk/RentSearch/actions/workflows/scheduled-scan.yml" target="_blank" rel="noopener noreferrer">Открыть GitHub Actions для запуска →</a>`;
+        }
+      }
     } catch (e) {
       showToast("⚠️ " + e.message);
+      if (banner) {
+        banner.classList.add("show");
+        banner.textContent = "⚠️ " + e.message;
+      }
     }
   }
 
@@ -1275,9 +1885,35 @@
       document.getElementById("tab-admin").classList.add("hidden");
     }
 
+    const cachedPrefs = getLocalPrefs();
+    if (cachedPrefs) {
+      applyPreferencesToForm(cachedPrefs);
+    } else {
+      renderSavedFilters();
+    }
+
+    const localWish = getLocalWishlist();
+    if (localWish.length) {
+      wishlistItems = localWish;
+      document.getElementById("wishlist-count").textContent = wishlistItems.length;
+    }
+
     try {
       const prefRes = await API.getPreferences();
-      if (prefRes && prefRes.preferences) applyPreferencesToForm(prefRes.preferences);
+      if (prefRes && prefRes.preferences) {
+        const srv = prefRes.preferences;
+        const srvIsDefault = Boolean(srv.is_default);
+        const srvTs = srv.updated_at ? Date.parse(srv.updated_at) : 0;
+        const locTs = cachedPrefs && cachedPrefs.updated_at ? Date.parse(cachedPrefs.updated_at) : 0;
+        if (!srvIsDefault && srvTs >= locTs) {
+          applyPreferencesToForm(srv);
+          setLocalPrefs(srv);
+        } else if (cachedPrefs && (srvIsDefault || locTs > srvTs)) {
+          API.savePreferences(cachedPrefs).catch(() => {});
+        } else if (!cachedPrefs) {
+          applyPreferencesToForm(srv);
+        }
+      }
     } catch (_) {}
 
     try {
@@ -1286,32 +1922,6 @@
         allListings = listRes.listings;
       }
     } catch (_) {}
-
-    if (allListings.length === 0) {
-      allListings = [{
-        id: "demo_1",
-        city: "Warszawa",
-        country: "Poland",
-        source: "demo",
-        title: "Jasne 2-pokojowe mieszkanie, Śródmieście",
-        price_pln: 3800,
-        admin_fee: 750,
-        true_monthly_cost: 4670,
-        area_sqm: 48,
-        deal_type: "rent",
-        property_type: "apartment",
-        currency: "PLN",
-        center_duration_min: 12,
-        transit_duration_min: 22,
-        supermarket_name: "Biedronka",
-        supermarket_walk_min: 3,
-        renovation_grade: "Modern",
-        pet_policy: "Allowed",
-        suitability_score: 85,
-        ai_summary: "Демо-карточка. Запустите скрапер или подключите облачный API.",
-        url: "https://rentsearch.local",
-      }];
-    }
 
     applyFeedFilter();
     loadWishlist();

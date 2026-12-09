@@ -145,8 +145,9 @@
     } else {
       const user = getTelegramUser();
       const bodyPayload = Object.assign(
-        { action, chat_id: user.chat_id, initData: user.initData },
-        paramsOrBody || {}
+        {},
+        paramsOrBody || {},
+        { action, chat_id: user.chat_id, initData: user.initData }
       );
       // text/plain avoids CORS preflight OPTIONS on Google Apps Script Web Apps
       const resp = await fetch(baseUrl, {
