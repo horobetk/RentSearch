@@ -5,6 +5,7 @@ Parses listing cards with deal/property parameterization and graceful DataDome a
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from typing import List, Optional
@@ -84,14 +85,14 @@ class IdealistaScraper(BaseScraper):
 
                 if not ad_id:
                     id_match = re.search(r"/immobile/(\d+)", url) or re.search(r"/(\d+)/", url)
-                    ad_id = id_match.group(1) if id_match else f"card_{idx}"
+                    ad_id = id_match.group(1) if id_match else hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
 
                 title = link_elem.get_text(strip=True) or "Immobile in affitto a Venezia"
 
-                # Price parsing: e.g. "950 €/mese" or "1.200 €"
+                # Price parsing: e.g. "950 €/mese", "850,00 €" or "1.200 €"
                 price_elem = card.select_one("span.item-price") or card.find(string=re.compile(r"€"))
                 price_text = price_elem.get_text(strip=True) if hasattr(price_elem, "get_text") else str(price_elem or "")
-                price_match = re.search(r"([\d\.]+)\s*€", price_text.replace("\xa0", " "))
+                price_match = re.search(r"([\d\.]+)(?:,\d{1,2})?\s*€", price_text.replace("\xa0", " "))
                 if not price_match:
                     continue
                 price_str = price_match.group(1).replace(".", "")

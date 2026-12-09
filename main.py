@@ -693,6 +693,33 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             print(format_summary_table(stats))
             return stats
 
+    # 1.5 Load Cloud / Local User Preferences BEFORE Live Scrapers (so deal_type & property_type drive scraping)
+    active_prefs: Optional[UserPreferences] = None
+    prefs_path = data_dir / "user_preferences.json"
+    prefs_mgr = PreferencesManager(storage_path=prefs_path)
+    webhook_url = args.sheets_url or os.getenv("GOOGLE_SHEETS_WEBHOOK_URL") or settings.sheets.webhook_url
+    if not getattr(args, "sample", False) and settings.telegram.chat_id:
+        if webhook_url:
+            cloud_prefs = SheetsClient(webhook_url=webhook_url).pull_preferences(settings.telegram.chat_id)
+            if cloud_prefs:
+                active_prefs = prefs_mgr.update_from_webapp_payload(settings.telegram.chat_id, cloud_prefs)
+                logger.info(
+                    "Synced cloud preferences for chat %s (city=%s, deal=%s, prop=%s, max_price=%s, polygon=%s vertices).",
+                    settings.telegram.chat_id,
+                    active_prefs.city,
+                    active_prefs.deal_type,
+                    active_prefs.property_type,
+                    active_prefs.max_price,
+                    len(active_prefs.boundary_polygon) if active_prefs.boundary_polygon else 0,
+                )
+        if active_prefs is None:
+            local_prefs = prefs_mgr.get_user_preferences(settings.telegram.chat_id)
+            if local_prefs.is_onboarded:
+                active_prefs = local_prefs
+
+    scrape_deal_type = active_prefs.deal_type if active_prefs else "rent"
+    scrape_property_type = active_prefs.property_type if active_prefs else "apartment"
+
     # 2. Ingestion Stage
     raw_listings: List[RentalListing] = []
     if limit == 0:
@@ -718,11 +745,23 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             otodom = OtodomScraper(timeout=15, fallback_enabled=False)
             olx = OlxScraper(timeout=15, fallback_enabled=False)
             try:
-                warsaw_listings.extend(otodom.fetch_listings(limit=limit or 10))
+                warsaw_listings.extend(
+                    otodom.fetch_listings(
+                        limit=limit or 10,
+                        deal_type=scrape_deal_type,
+                        property_type=scrape_property_type,
+                    )
+                )
             except Exception as exc:
                 logger.warning("Otodom scraper failed: %s", exc)
             try:
-                warsaw_listings.extend(olx.fetch_listings(limit=limit or 10))
+                warsaw_listings.extend(
+                    olx.fetch_listings(
+                        limit=limit or 10,
+                        deal_type=scrape_deal_type,
+                        property_type=scrape_property_type,
+                    )
+                )
             except Exception as exc:
                 logger.warning("OLX scraper failed: %s", exc)
 
@@ -745,15 +784,33 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             immo = ImmobiliareScraper(timeout=15, fallback_enabled=False)
             idea = IdealistaScraper(timeout=15, fallback_enabled=False)
             try:
-                venezia_listings.extend(subito.fetch_listings(limit=limit or 10))
+                venezia_listings.extend(
+                    subito.fetch_listings(
+                        limit=limit or 10,
+                        deal_type=scrape_deal_type,
+                        property_type=scrape_property_type,
+                    )
+                )
             except Exception as exc:
                 logger.warning("Subito scraper failed: %s", exc)
             try:
-                venezia_listings.extend(immo.fetch_listings(limit=limit or 10))
+                venezia_listings.extend(
+                    immo.fetch_listings(
+                        limit=limit or 10,
+                        deal_type=scrape_deal_type,
+                        property_type=scrape_property_type,
+                    )
+                )
             except Exception as exc:
                 logger.warning("Immobiliare scraper failed: %s", exc)
             try:
-                venezia_listings.extend(idea.fetch_listings(limit=limit or 10))
+                venezia_listings.extend(
+                    idea.fetch_listings(
+                        limit=limit or 10,
+                        deal_type=scrape_deal_type,
+                        property_type=scrape_property_type,
+                    )
+                )
             except Exception as exc:
                 logger.warning("Idealista scraper failed: %s", exc)
 
@@ -778,7 +835,13 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                 dyn_scrapers = ScraperRegistry.get_scrapers_for_country(c_conf.country_code)
                 for s in dyn_scrapers:
                     try:
-                        raw_listings.extend(s.fetch_listings(limit=limit or 10))
+                        raw_listings.extend(
+                            s.fetch_listings(
+                                limit=limit or 10,
+                                deal_type=scrape_deal_type,
+                                property_type=scrape_property_type,
+                            )
+                        )
                     except Exception as exc:
                         logger.warning("Dynamic scraper '%s' failed: %s", s.name, exc)
 
@@ -809,28 +872,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         else:
             logger.info("0 new listings to process. Downstream enrichment skipped.")
 
-    # 3.5 Cloud Preferences Sync & Strict Pre-Filter (BEFORE Geo & AI to save free quota)
-    active_prefs: Optional[UserPreferences] = None
-    webhook_url = args.sheets_url or os.getenv("GOOGLE_SHEETS_WEBHOOK_URL") or settings.sheets.webhook_url
-    if not getattr(args, "sample", False) and settings.telegram.chat_id:
-        prefs_mgr = PreferencesManager()
-        if webhook_url:
-            cloud_prefs = SheetsClient(webhook_url=webhook_url).pull_preferences(settings.telegram.chat_id)
-            if cloud_prefs:
-                active_prefs = prefs_mgr.update_from_webapp_payload(settings.telegram.chat_id, cloud_prefs)
-                logger.info(
-                    "Synced cloud preferences for chat %s (city=%s, deal=%s, max_price=%s, polygon=%s vertices).",
-                    settings.telegram.chat_id,
-                    active_prefs.city,
-                    active_prefs.deal_type,
-                    active_prefs.max_price,
-                    len(active_prefs.boundary_polygon) if active_prefs.boundary_polygon else 0,
-                )
-        if active_prefs is None:
-            local_prefs = prefs_mgr.get_user_preferences(settings.telegram.chat_id)
-            if local_prefs.is_onboarded:
-                active_prefs = local_prefs
-
+    # 3.5 Strict Pre-Filter (BEFORE Geo & AI to save free quota)
     if active_prefs and new_count > 0:
         kept_pre: List[RentalListing] = []
         cli_city = getattr(args, "city", "all")
@@ -865,6 +907,12 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
         def _enrich_single(listing: RentalListing) -> Optional[GeoEnrichment]:
             try:
+                if active_prefs and active_prefs.commute_target_lat is not None and active_prefs.commute_target_lon is not None:
+                    return geo_enricher.enrich_listing(
+                        listing,
+                        dest_lat=active_prefs.commute_target_lat,
+                        dest_lon=active_prefs.commute_target_lon,
+                    )
                 return geo_enricher.enrich_listing(listing)
             except Exception as exc:
                 logger.warning("Geo enrichment failed for listing %s: %s", getattr(listing, "id", "?"), exc)
@@ -933,8 +981,34 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                     ai_results.append(None)
 
             if active_prefs and ai_analyzed_count > 0:
+                today_utc = datetime.now(timezone.utc).date().isoformat()
+                if active_prefs.daily_ai_reset_date != today_utc:
+                    active_prefs.daily_ai_calls = 0
+                    active_prefs.daily_ai_reset_date = today_utc
                 active_prefs.daily_ai_calls += ai_analyzed_count
-                PreferencesManager().save_user_preferences(active_prefs)
+                prefs_mgr.save_user_preferences(active_prefs)
+
+    # 5.5 Post-AI Pet Policy Filter (pets_required)
+    if active_prefs and active_prefs.pets_required and new_count > 0:
+        kept_l: List[RentalListing] = []
+        kept_g: List[Optional[GeoEnrichment]] = []
+        kept_a: List[Any] = []
+        for idx, listing in enumerate(new_listings):
+            g_ctx = geo_results[idx] if idx < len(geo_results) else None
+            a_ctx = ai_results[idx] if idx < len(ai_results) else None
+            pet_val = str(getattr(a_ctx, "pet_policy", "") or "").strip().lower()
+            if pet_val == "forbidden":
+                continue
+            kept_l.append(listing)
+            kept_g.append(g_ctx)
+            kept_a.append(a_ctx)
+        dropped_pets = new_count - len(kept_l)
+        if dropped_pets > 0:
+            logger.info("Post-AI pets filter dropped %d/%d listings with pet_policy='Forbidden'.", dropped_pets, new_count)
+        new_listings = kept_l
+        geo_results = kept_g
+        ai_results = kept_a
+        new_count = len(new_listings)
 
     # Assemble EnrichedListings
     enriched_listings: List[EnrichedListing] = []

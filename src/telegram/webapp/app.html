@@ -95,7 +95,8 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 2px;
+      gap: 4px;
+      white-space: nowrap;
       transition: all 0.2s;
     }
 
@@ -161,6 +162,11 @@
       background: #020617;
       margin-bottom: 12px;
       box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+
+    #slides-wrapper, #wish-slides-wrapper {
+      width: 100%;
+      height: 100%;
     }
 
     .carousel-slide {
@@ -718,6 +724,7 @@
       <div style="display:flex;flex-direction:column;gap:8px;">
         <button class="btn-primary" style="width:100%;padding:12px;" onclick="triggerBackgroundScan('feed-scan-status')">🔍 Искать сейчас</button>
         <button class="btn-secondary" style="width:100%;padding:11px;" onclick="waitForAutoSearch()">⏳ Подождать автопоиск (каждые 2ч)</button>
+        <button class="btn-secondary hidden" id="btn-clear-filter-empty" style="width:100%;padding:10px;" onclick="setFeedFilter('all', document.querySelector('#panel-feed .chip'))">🔄 Сбросить фильтр</button>
         <button class="btn-secondary hidden" id="btn-reset-feed" style="width:100%;padding:10px;" onclick="resetFeedPosition()">🔄 Посмотреть пролистанные заново</button>
         <button class="btn-secondary" style="width:100%;padding:10px;" onclick="switchTab('wishlist')">❤️ Открыть избранное</button>
       </div>
@@ -744,7 +751,7 @@
     <div class="section-card">
       <div class="section-title">📍 Город, тип сделки и бюджет</div>
       <div class="field-group">
-        <label class="field-lbl">Город</label>
+        <label class="field-lbl" for="city-select">Город</label>
         <select id="city-select" onchange="onCityChange()">
           <option value="warsaw" selected>🇵🇱 Варшава (Польша)</option>
           <option value="venezia">🇮🇹 Венеция / Местре (Италия)</option>
@@ -753,7 +760,7 @@
       </div>
       <div class="row-2 field-group">
         <div>
-          <label class="field-lbl">Тип сделки</label>
+          <label class="field-lbl" for="deal-type-select">Тип сделки</label>
           <select id="deal-type-select">
             <option value="rent" selected>🔑 Аренда</option>
             <option value="buy">💰 Покупка</option>
@@ -761,7 +768,7 @@
           </select>
         </div>
         <div>
-          <label class="field-lbl">Недвижимость</label>
+          <label class="field-lbl" for="property-type-select">Недвижимость</label>
           <select id="property-type-select">
             <option value="apartment" selected>🏢 Квартира</option>
             <option value="house">🏡 Дом</option>
@@ -771,11 +778,11 @@
       </div>
       <div class="row-2 field-group">
         <div>
-          <label class="field-lbl">Мин. цена (<span id="curr-label-1">PLN</span>)</label>
+          <label class="field-lbl" for="min-price">Мин. цена (<span id="curr-label-1">PLN</span>)</label>
           <input type="number" id="min-price" placeholder="2000" step="100">
         </div>
         <div>
-          <label class="field-lbl">Макс. цена (<span id="curr-label-2">PLN</span>)</label>
+          <label class="field-lbl" for="max-price">Макс. цена (<span id="curr-label-2">PLN</span>)</label>
           <input type="number" id="max-price" value="5000" step="100">
         </div>
       </div>
@@ -798,6 +805,7 @@
         <div class="pills-group">
           <input type="radio" name="commute" id="c15" value="15" class="pill-radio"><label for="c15" class="pill-label">≤ 15</label>
           <input type="radio" name="commute" id="c30" value="30" class="pill-radio" checked><label for="c30" class="pill-label">≤ 30</label>
+          <input type="radio" name="commute" id="c35" value="35" class="pill-radio"><label for="c35" class="pill-label">≤ 35</label>
           <input type="radio" name="commute" id="c45" value="45" class="pill-radio"><label for="c45" class="pill-label">≤ 45</label>
           <input type="radio" name="commute" id="cAny" value="999" class="pill-radio"><label for="cAny" class="pill-label">Любое</label>
         </div>
@@ -810,14 +818,15 @@
           <input type="radio" name="market" id="mAny" value="999" class="pill-radio"><label for="mAny" class="pill-label">Не важно</label>
         </div>
       </div>
-      <div class="switch-row field-group">
+      <label class="switch-row field-group" for="pets-switch" style="cursor:pointer;">
         <span style="font-size:13px;font-weight:600;">🐾 Только можно с животными</span>
-        <label class="switch"><input type="checkbox" id="pets-switch"><span class="slider"></span></label>
-      </div>
+        <span class="switch"><input type="checkbox" id="pets-switch"><span class="slider"></span></span>
+      </label>
       <div class="field-group">
         <label class="field-lbl">Частота автопоиска</label>
         <div class="pills-group">
           <input type="radio" name="schedule" id="s0" value="0" class="pill-radio"><label for="s0" class="pill-label">Вручную</label>
+          <input type="radio" name="schedule" id="s1" value="1" class="pill-radio"><label for="s1" class="pill-label">1ч</label>
           <input type="radio" name="schedule" id="s2" value="2" class="pill-radio" checked><label for="s2" class="pill-label">Каждые 2ч</label>
           <input type="radio" name="schedule" id="s4" value="4" class="pill-radio"><label for="s4" class="pill-label">4ч</label>
           <input type="radio" name="schedule" id="s24" value="24" class="pill-radio"><label for="s24" class="pill-label">1р/сутки</label>
@@ -825,17 +834,17 @@
       </div>
       <div class="row-2 field-group">
         <div>
-          <label class="field-lbl">Имя (для письма)</label>
+          <label class="field-lbl" for="tenant-name">Имя (для письма)</label>
           <input type="text" id="tenant-name" value="Kirill">
         </div>
         <div>
-          <label class="field-lbl">Жильцов (для письма)</label>
+          <label class="field-lbl" for="people-count">Жильцов (для письма)</label>
           <input type="number" id="people-count" value="1" min="1" max="10" title="Сколько человек будет проживать — подставляется в текст отклика арендодателю">
           <div style="font-size:10px;color:var(--muted);margin-top:3px;">Подставляется в письмо арендодателю</div>
         </div>
       </div>
       <div class="field-group">
-        <label class="field-lbl">Название фильтра (необязательно)</label>
+        <label class="field-lbl" for="filter-name">Название фильтра (необязательно)</label>
         <input type="text" id="filter-name" placeholder="Например: Варшава аренда до 5000">
       </div>
       <div style="display:flex;gap:8px;">
@@ -955,6 +964,8 @@
   let markers = [];
   let polygonLayer = null;
   let listingPins = [];
+  let ignoreNextMapClick = false;
+  let lastWishlistSig = null;
 
   function getItemId(it) {
     return String((it && (it.composite_id || it.id)) || "");
@@ -995,7 +1006,7 @@
 
   function getLocalWishlist() {
     try {
-      const raw = localStorage.getItem(wishlistCacheKey()) || localStorage.getItem("rentsearch_wishlist") || "[]";
+      const raw = localStorage.getItem(wishlistCacheKey()) || "[]";
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [];
     } catch (_) {
@@ -1005,9 +1016,7 @@
 
   function setLocalWishlist(items) {
     try {
-      const s = JSON.stringify(items);
-      localStorage.setItem(wishlistCacheKey(), s);
-      localStorage.setItem("rentsearch_wishlist", s);
+      localStorage.setItem(wishlistCacheKey(), JSON.stringify(items));
     } catch (_) {}
   }
 
@@ -1091,7 +1100,15 @@
     if (f.deal_type && f.deal_type !== "all" && deal !== f.deal_type) return false;
     if (f.property_type && f.property_type !== "all" && prop !== f.property_type) return false;
 
-    const price = Number(item.effective_price || item.price_pln || item.price_eur || item.true_monthly_cost || 0);
+    const PLN_PER_EUR = 4.30;
+    const rawPrice = Number(item.effective_price || item.price_pln || item.price_eur || item.true_monthly_cost || 0);
+    const itemCurr = String(item.currency || (String(item.country || "").toLowerCase().includes("ital") ? "EUR" : "PLN")).toUpperCase();
+    const filterCurr = String(f.currency || "PLN").toUpperCase();
+    let price = rawPrice;
+    if (rawPrice > 0 && itemCurr !== filterCurr) {
+      if (itemCurr === "EUR" && filterCurr === "PLN") price = rawPrice * PLN_PER_EUR;
+      else if (itemCurr === "PLN" && filterCurr === "EUR") price = rawPrice / PLN_PER_EUR;
+    }
     if (f.min_price != null && price > 0 && price < f.min_price) return false;
     if (f.max_price != null && price > 0 && price > f.max_price) return false;
 
@@ -1252,6 +1269,7 @@
       document.getElementById("feed-empty-title").textContent = filteredListings.length === 0
         ? "Новых объявлений пока нет"
         : "Новые карточки закончились";
+      document.getElementById("btn-clear-filter-empty").classList.toggle("hidden", activeFeedFilter === "all");
       document.getElementById("btn-reset-feed").classList.toggle("hidden", filteredListings.length === 0);
       if (isFeedTab) updateFeedActionBar("feed");
       return;
@@ -1305,9 +1323,10 @@
     }
 
     document.getElementById("tag-renovation").textContent = item.renovation_grade ? `✨ ${item.renovation_grade}` : "Standard";
-    document.getElementById("tag-supermarket").textContent = item.supermarket_name ? `🛒 ${item.supermarket_name} (${Math.round(item.supermarket_walk_min || 5)} мин)` : "🛒 Рядом";
-    const carM = Math.round(item.center_duration_min || 18);
-    const transM = Math.round(item.transit_duration_min || (carM * 1.4 + 4));
+    const smWalk = item.supermarket_walk_min != null ? Math.round(item.supermarket_walk_min) : 5;
+    document.getElementById("tag-supermarket").textContent = item.supermarket_name ? `🛒 ${item.supermarket_name} (${smWalk} мин)` : "🛒 Рядом";
+    const carM = item.center_duration_min != null ? Math.round(item.center_duration_min) : 18;
+    const transM = item.transit_duration_min != null ? Math.round(item.transit_duration_min) : Math.round(carM * 1.4 + 4);
     document.getElementById("tag-commute").textContent = `🚗 ${carM} мин | 🚌 ${transM} мин`;
     document.getElementById("tag-pets").textContent = `🐾 ${item.pet_policy || "Unknown"}`;
     const hazards = item.hazard_flags && item.hazard_flags !== "None" && item.hazard_flags !== "Not Evaluated" ? `⚠️ ${item.hazard_flags}` : `🌿 Парков: ${item.parks_count || 0}`;
@@ -1335,6 +1354,9 @@
       document.getElementById("carousel-counter"),
       realPhotos
     );
+    document.querySelectorAll("#panel-feed .carousel-btn").forEach((btn) => {
+      btn.classList.toggle("hidden", realPhotos.length <= 1);
+    });
   }
 
   function updatePhotoCounter() {
@@ -1418,6 +1440,11 @@
     const list = Array.isArray(items) ? items : [];
     document.getElementById("wishlist-count").textContent = list.length;
     const container = document.getElementById("wishlist-container");
+    const sig = list.map((it) => `${getItemId(it)}:${it.suitability_score || 0}:${it.true_monthly_cost || it.effective_price || 0}`).join("|");
+    if (lastWishlistSig === sig && container.childElementCount > 0) {
+      return;
+    }
+    lastWishlistSig = sig;
     if (!list.length) {
       container.innerHTML = `<div class="card" style="text-align:center;color:var(--muted);">❤️ Пока пусто. Нажимайте «❤️ В избр.» на карточках.</div>`;
       return;
@@ -1429,6 +1456,7 @@
       const price = Number(it.true_monthly_cost || it.effective_price || it.price_pln || it.price_eur || 0).toLocaleString();
       const thumb = Array.isArray(it.photos) && it.photos[0] ? `<img class="wishlist-thumb" src="${API.escapeHtml(API.sanitizeUrl(it.photos[0]))}" alt="" onclick="openWishlistDetail('${escLid}')">` : "";
       const outreach = buildOutreachData(it);
+      const carM = it.center_duration_min != null ? Math.round(it.center_duration_min) : 18;
       return `
         <div class="list-item">
           <div class="wishlist-row">
@@ -1439,7 +1467,7 @@
                 <div style="font-weight:800;color:#60a5fa;white-space:nowrap;">${price} ${curr}</div>
               </div>
               <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">
-                📍 ${API.escapeHtml(it.city || "")} • 🚗 ~${Math.round(it.center_duration_min || 18)} мин • AI ${Number(it.suitability_score || 0)}/100
+                📍 ${API.escapeHtml(it.city || "")} • 🚗 ~${carM} мин • AI ${Number(it.suitability_score || 0)}/100
               </div>
             </div>
           </div>
@@ -1551,9 +1579,10 @@
     }
 
     document.getElementById("wish-tag-renovation").textContent = item.renovation_grade ? `✨ ${item.renovation_grade}` : "Standard";
-    document.getElementById("wish-tag-supermarket").textContent = item.supermarket_name ? `🛒 ${item.supermarket_name} (${Math.round(item.supermarket_walk_min || 5)} мин)` : "🛒 Рядом";
-    const carM = Math.round(item.center_duration_min || 18);
-    const transM = Math.round(item.transit_duration_min || (carM * 1.4 + 4));
+    const smWalk = item.supermarket_walk_min != null ? Math.round(item.supermarket_walk_min) : 5;
+    document.getElementById("wish-tag-supermarket").textContent = item.supermarket_name ? `🛒 ${item.supermarket_name} (${smWalk} мин)` : "🛒 Рядом";
+    const carM = item.center_duration_min != null ? Math.round(item.center_duration_min) : 18;
+    const transM = item.transit_duration_min != null ? Math.round(item.transit_duration_min) : Math.round(carM * 1.4 + 4);
     document.getElementById("wish-tag-commute").textContent = `🚗 ${carM} мин | 🚌 ${transM} мин`;
     document.getElementById("wish-tag-pets").textContent = `🐾 ${item.pet_policy || "Unknown"}`;
     const hazards = item.hazard_flags && item.hazard_flags !== "None" && item.hazard_flags !== "Not Evaluated" ? `⚠️ ${item.hazard_flags}` : `🌿 Парков: ${item.parks_count || 0}`;
@@ -1581,6 +1610,9 @@
       document.getElementById("wish-carousel-counter"),
       realPhotos
     );
+    document.querySelectorAll("#wishlist-detail-modal .carousel-btn").forEach((btn) => {
+      btn.classList.toggle("hidden", realPhotos.length <= 1);
+    });
 
     const modal = document.getElementById("wishlist-detail-modal");
     modal.classList.add("open");
@@ -1674,9 +1706,13 @@
     polygonPoints.push([lat, lng]);
     const marker = L.marker([lat, lng], { draggable: true }).addTo(map);
     markers.push(marker);
+    marker.on("dragstart", () => { ignoreNextMapClick = true; });
     marker.on("drag", (e) => {
       const idx = markers.indexOf(marker);
       if (idx !== -1) { polygonPoints[idx] = [e.latlng.lat, e.latlng.lng]; redrawPolygon(); }
+    });
+    marker.on("dragend", () => {
+      setTimeout(() => { ignoreNextMapClick = false; }, 150);
     });
     marker.on("click", (e) => {
       if (L.DomEvent) L.DomEvent.stopPropagation(e);
@@ -1709,7 +1745,13 @@
       maxZoom: 19,
       attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS, Intermap, iPC, NRCAN, Esri Japan, METI, Esri China (Hong Kong), Esri (Thailand), TomTom'
     }).addTo(map);
-    map.on("click", (e) => addVertex(e.latlng.lat, e.latlng.lng));
+    map.on("click", (e) => {
+      if (ignoreNextMapClick) {
+        ignoreNextMapClick = false;
+        return;
+      }
+      addVertex(e.latlng.lat, e.latlng.lng);
+    });
   }
 
   function onCityChange() {
@@ -1745,7 +1787,12 @@
     container.innerHTML = savedFilters.map((f) => {
       const fid = API.escapeHtml(f.id || "").replace(/'/g, "&#39;");
       const isAct = f.id && f.id === activePresetId;
+      const curr = f.currency || (f.city === "venezia" ? "EUR" : "PLN");
+      const budgetTxt = (f.min_price || f.max_price) ? `💰 ${f.min_price || 0}–${f.max_price || "∞"} ${curr}` : "";
+      const polyTxt = Array.isArray(f.boundary_polygon) && f.boundary_polygon.length >= 3 ? `🗺️ Полигон (${f.boundary_polygon.length} т.)` : "";
       const details = [
+        f.label && f.label.trim() ? budgetTxt : "",
+        f.label && f.label.trim() ? polyTxt : "",
         f.pets_required ? "🐾 Можно с животными" : "",
         f.max_commute_min && f.max_commute_min < 900 ? `🚗 ≤ ${f.max_commute_min} мин` : "",
         f.max_supermarket_walk_min && f.max_supermarket_walk_min < 900 ? `🛒 ≤ ${f.max_supermarket_walk_min} мин` : ""
@@ -2025,10 +2072,24 @@
     loadWishlist();
     renderMapListings();
 
-    const hash = window.location.hash.replace(/^#/, "");
+    const hash = decodeURIComponent(window.location.hash.replace(/^#/, "")).trim();
     if (hash === "wishlist") switchTab("wishlist");
     else if (hash === "settings") switchTab("settings");
     else if (hash === "admin") switchTab("admin");
+    else if (hash) {
+      const feedIdx = filteredListings.findIndex((it) => getItemId(it) === hash || String(it.id || "") === hash);
+      if (feedIdx !== -1) {
+        currentListingIdx = feedIdx;
+        reachedFeedEnd = false;
+        renderCurrentListing();
+      } else {
+        const wishHit = wishlistItems.find((it) => getItemId(it) === hash || String(it.id || "") === hash);
+        if (wishHit) {
+          switchTab("wishlist");
+          openWishlistDetail(getItemId(wishHit));
+        }
+      }
+    }
   }
 
   window.addEventListener("DOMContentLoaded", bootstrapApp);

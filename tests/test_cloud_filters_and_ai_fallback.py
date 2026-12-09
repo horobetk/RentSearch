@@ -260,6 +260,39 @@ class TestCloudFiltersAndAIFallback(unittest.TestCase):
                 self.assertEqual(parsed.suitability_score, 77)
                 self.assertEqual(client.api_key, "AIzaSyKeyTwo")
 
+    def test_qa_regressions_cloud_bridge_bot_and_webapp(self) -> None:
+        from pathlib import Path
+        from src.telegram.bot_client import TelegramBotClient
+
+        root = Path(__file__).resolve().parent.parent
+        code_gs = (root / "google_apps_script" / "code.gs").read_text(encoding="utf-8")
+        self.assertIn("LockService.getScriptLock()", code_gs)
+        self.assertIn("verifyTelegramInitData", code_gs)
+        self.assertIn('data.indexOf(":")', code_gs)
+        self.assertIn("for (let i = rows.length - 1; i >= 0; i--)", code_gs)
+
+        api_bridge = (root / "src" / "telegram" / "webapp" / "api-bridge.js").read_text(encoding="utf-8")
+        self.assertIn("isLocalHost", api_bridge)
+        self.assertIn("keepalive: true", api_bridge)
+
+        settings_html = (root / "src" / "telegram" / "webapp" / "settings.html").read_text(encoding="utf-8")
+        self.assertIn("window.RentSearchAPI", settings_html)
+        self.assertNotIn('fetch("/api/preferences", {\n        method: "POST"', settings_html)
+
+        app_html = (root / "src" / "telegram" / "webapp" / "app.html").read_text(encoding="utf-8")
+        self.assertIn("ignoreNextMapClick", app_html)
+        self.assertIn('id="c35"', app_html)
+        self.assertIn('id="s1"', app_html)
+        self.assertIn("openWishlistDetail(getItemId(wishHit))", app_html)
+        self.assertNotIn('localStorage.getItem("rentsearch_wishlist")', app_html)
+
+        # Parks Russian pluralization via build_card_caption
+        bot = TelegramBotClient(bot_token="123456:TEST", chat_id="741845719", mock_mode=True)
+        self.assertIn("1 парк рядом", bot.build_card_caption({"title": "A", "parks_count": 1}))
+        self.assertIn("2 парка рядом", bot.build_card_caption({"title": "A", "parks_count": 2}))
+        self.assertIn("5 парков рядом", bot.build_card_caption({"title": "A", "parks_count": 5}))
+        self.assertIn("21 парк рядом", bot.build_card_caption({"title": "A", "parks_count": 21}))
+
 
 if __name__ == "__main__":
     unittest.main()

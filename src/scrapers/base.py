@@ -5,6 +5,7 @@ Provides standardized interface, stealth headers, anti-bot detection, and gracef
 
 from __future__ import annotations
 
+import inspect
 import logging
 import random
 import ssl
@@ -268,13 +269,16 @@ class BaseScraper(ABC):
             for pt in property_types:
                 sub_limit = max(1, limit - len(all_collected))
                 try:
-                    try:
+                    sig = inspect.signature(self._scrape_live)
+                    params = sig.parameters
+                    has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+                    if has_varkw or ("deal_type" in params and "property_type" in params):
                         batch = self._scrape_live(
                             limit=sub_limit,
                             deal_type=dt,
                             property_type=pt,
                         )
-                    except TypeError:
+                    else:
                         batch = self._scrape_live(limit=sub_limit)
 
                     if not batch:

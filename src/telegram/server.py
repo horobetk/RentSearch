@@ -52,9 +52,12 @@ class MiniAppHandler(http.server.SimpleHTTPRequestHandler):
 
         if route == "/api/preferences":
             try:
+                from pathlib import Path
                 from src.config.user_preferences import PreferencesManager
                 chat_id = (qs.get("chat_id", [None])[0] or os.getenv("TELEGRAM_CHAT_ID") or "741845719").strip()
-                mgr = PreferencesManager()
+                db_env = os.getenv("RENTSEARCH_DB_PATH")
+                pref_path = (Path(db_env).parent / "user_preferences.json") if db_env else None
+                mgr = PreferencesManager(storage_path=pref_path)
                 prefs = mgr.get_user_preferences(chat_id)
                 self._send_json(200, {"status": "ok", "preferences": prefs.model_dump()})
             except Exception as e:
@@ -96,7 +99,7 @@ class MiniAppHandler(http.server.SimpleHTTPRequestHandler):
                         deal_type=deal_type,
                         property_type=property_type,
                         max_price=max_price,
-                        limit=limit,
+                        limit=max(limit * 3, limit + len(excluded_ids), 100),
                     )
                     from src.models.listing import detect_scam_warnings
                     items = []
@@ -113,6 +116,8 @@ class MiniAppHandler(http.server.SimpleHTTPRequestHandler):
                             d["photos"] = []
                         d["scam_warnings"] = detect_scam_warnings(d)
                         items.append(d)
+                        if len(items) >= limit:
+                            break
                     self._send_json(200, {"status": "ok", "count": len(items), "listings": items})
                 finally:
                     db.close()
@@ -127,7 +132,18 @@ class MiniAppHandler(http.server.SimpleHTTPRequestHandler):
                 db_path = os.getenv("RENTSEARCH_DB_PATH") or "data/rentsearch.db"
                 db = ListingDatabase(db_path=db_path)
                 try:
-                    items = db.get_wishlist(chat_id=chat_id, limit=50)
+                    from src.models.listing import detect_scam_warnings
+                    raw_items = db.get_wishlist(chat_id=chat_id, limit=50)
+                    items = []
+                    for r in raw_items:
+                        d = dict(r)
+                        if d.get("photos_json") and not d.get("photos"):
+                            try:
+                                d["photos"] = json.loads(d["photos_json"])
+                            except Exception:
+                                d["photos"] = []
+                        d["scam_warnings"] = detect_scam_warnings(d)
+                        items.append(d)
                     self._send_json(200, {"status": "ok", "count": len(items), "listings": items})
                 finally:
                     db.close()
@@ -223,9 +239,12 @@ class MiniAppHandler(http.server.SimpleHTTPRequestHandler):
                 if not isinstance(data, dict):
                     raise ValueError("JSON body must be an object")
 
+                from pathlib import Path
                 from src.config.user_preferences import PreferencesManager
                 chat_id = str(data.get("chat_id") or os.getenv("TELEGRAM_CHAT_ID") or "741845719").strip()
-                mgr = PreferencesManager()
+                db_env = os.getenv("RENTSEARCH_DB_PATH")
+                pref_path = (Path(db_env).parent / "user_preferences.json") if db_env else None
+                mgr = PreferencesManager(storage_path=pref_path)
                 prefs = mgr.update_from_webapp_payload(chat_id, data)
                 self._send_json(200, {"status": "ok", "preferences": prefs.model_dump()})
             except Exception as e:
@@ -361,7 +380,7 @@ class MiniAppServer:
             if self._server is not None:
                 return f"http://127.0.0.1:{self.port}"
 
-            bind_host = self.host or os.getenv("HOST", "0.0.0.0")
+            bind_host = self.host or os.getenv("HOST", "127.0.0.1")
 
             server: Optional[socketserver.ThreadingTCPServer] = None
             ports_to_try = [self.port]

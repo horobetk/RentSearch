@@ -6,6 +6,7 @@ with regex price/district extraction, deal/property parameterization, and gracef
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -207,7 +208,7 @@ class OlxScraper(BaseScraper):
                 url = href if href.startswith("http") else f"https://www.olx.pl{href}"
 
                 id_match = re.search(r"-ID([a-zA-Z0-9]+)\.html", url) or re.search(r"/oferta/([a-zA-Z0-9\-]+)", url)
-                ad_id = id_match.group(1) if id_match else f"card_{idx}"
+                ad_id = id_match.group(1) if id_match else hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
 
                 title_elem = card.find(["h4", "h6", "p"])
                 title = title_elem.get_text(strip=True) if title_elem else "Mieszkanie Warszawa"

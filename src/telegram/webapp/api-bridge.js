@@ -38,6 +38,15 @@
     return global.Telegram && global.Telegram.WebApp ? global.Telegram.WebApp : null;
   }
 
+  function isLocalHost() {
+    try {
+      const h = (global.location && global.location.hostname) ? String(global.location.hostname).toLowerCase() : "";
+      return h === "127.0.0.1" || h === "localhost" || h === "0.0.0.0" || h === "";
+    } catch (_) {
+      return false;
+    }
+  }
+
   function getTelegramUser() {
     const tg = getTelegramWebApp();
     const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user : null;
@@ -57,8 +66,9 @@
         return null;
       }
     })();
+    const fallbackCid = isLocalHost() ? DEFAULT_ADMIN_CHAT_ID : "";
     return {
-      chat_id: (qCid || savedCid || DEFAULT_ADMIN_CHAT_ID).trim(),
+      chat_id: (qCid || savedCid || fallbackCid).trim(),
       username: getQueryParam("username") || "",
       first_name: "",
       initData: tg ? tg.initData || "" : "",
@@ -152,6 +162,7 @@
       // text/plain avoids CORS preflight OPTIONS on Google Apps Script Web Apps
       const resp = await fetch(baseUrl, {
         method: "POST",
+        keepalive: true,
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify(bodyPayload),
       });
@@ -163,6 +174,7 @@
   async function callLocalHttp(path, method, body) {
     const opts = { method };
     if (body && method !== "GET") {
+      opts.keepalive = true;
       opts.headers = { "Content-Type": "application/json" };
       opts.body = JSON.stringify(body);
     }

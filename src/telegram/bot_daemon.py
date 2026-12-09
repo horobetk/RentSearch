@@ -643,7 +643,6 @@ class BotDaemon:
 
                     current_prefs = self.prefs_mgr.get_user_preferences(chat_id)
                     current_prefs.last_scan_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-                    current_prefs.daily_ai_calls += stats.get("ai_analyzed", 0)
                     self.prefs_mgr.save_user_preferences(current_prefs)
 
                     new_cnt = stats.get("new_count", 0)
@@ -678,43 +677,7 @@ class BotDaemon:
 
         try:
             data = json.loads(raw_json)
-            prefs = self.prefs_mgr.get_user_preferences(chat_id)
-
-            if "city" in data and data["city"] is not None:
-                prefs.city = str(data["city"]).lower()
-            if "deal_type" in data and data["deal_type"] is not None:
-                prefs.deal_type = str(data["deal_type"]).lower()
-            if "property_type" in data and data["property_type"] is not None:
-                prefs.property_type = str(data["property_type"]).lower()
-            if "min_price" in data:
-                prefs.min_price = float(data["min_price"]) if data["min_price"] is not None else None
-            if "max_price" in data:
-                prefs.max_price = float(data["max_price"]) if data["max_price"] is not None else None
-            if "currency" in data and data["currency"] is not None:
-                prefs.currency = str(data["currency"])
-            if "max_commute_min" in data and data["max_commute_min"] is not None:
-                prefs.max_commute_min = float(data["max_commute_min"])
-            if "max_supermarket_walk_min" in data and data["max_supermarket_walk_min"] is not None:
-                prefs.max_supermarket_walk_min = float(data["max_supermarket_walk_min"])
-            if "pets_required" in data and data["pets_required"] is not None:
-                prefs.pets_required = bool(data["pets_required"])
-            if "schedule_interval_hours" in data and data["schedule_interval_hours"] is not None:
-                prefs.schedule_interval_hours = int(data["schedule_interval_hours"])
-            if "tenant_name" in data and data["tenant_name"] is not None:
-                prefs.tenant_name = str(data["tenant_name"])
-            if "people_count" in data and data["people_count"] is not None:
-                prefs.people_count = int(data["people_count"])
-            if "move_in_date" in data and data["move_in_date"] is not None:
-                prefs.move_in_date = str(data["move_in_date"])
-            if "boundary_polygon" in data:
-                poly = data["boundary_polygon"]
-                if isinstance(poly, list) and len(poly) >= 3:
-                    prefs.boundary_polygon = [[float(pt[0]), float(pt[1])] for pt in poly]
-                elif poly is None or poly == [] or (isinstance(poly, list) and len(poly) < 3):
-                    prefs.boundary_polygon = None
-
-            prefs.is_onboarded = True
-            self.prefs_mgr.save_user_preferences(prefs)
+            prefs = self.prefs_mgr.update_from_webapp_payload(chat_id, data)
 
             max_price_str = (
                 f"{prefs.max_price:,.0f} {prefs.currency}"
@@ -727,12 +690,12 @@ class BotDaemon:
             prop_str = prop_labels.get(prefs.property_type.lower(), prefs.property_type)
             text = (
                 "✅ <b>Настройки успешно сохранены через Mini App!</b>\n\n"
-                f"📍 <b>Город:</b> {prefs.city.capitalize()}\n"
-                f"🔑 <b>Тип сделки:</b> {deal_str}\n"
-                f"🏢 <b>Тип недвижимости:</b> {prop_str}\n"
-                f"💰 <b>Макс. цена:</b> {max_price_str}\n"
-                f"⏱️ <b>Расписание:</b> {prefs.get_schedule_desc()}\n"
-                f"👤 <b>Арендатор:</b> {prefs.tenant_name} ({prefs.people_count} чел.)\n\n"
+                f"📍 <b>Город:</b> {html.escape(prefs.city.capitalize())}\n"
+                f"🔑 <b>Тип сделки:</b> {html.escape(deal_str)}\n"
+                f"🏢 <b>Тип недвижимости:</b> {html.escape(prop_str)}\n"
+                f"💰 <b>Макс. цена:</b> {html.escape(max_price_str)}\n"
+                f"⏱️ <b>Расписание:</b> {html.escape(prefs.get_schedule_desc())}\n"
+                f"👤 <b>Жилец:</b> {html.escape(prefs.tenant_name)} ({prefs.people_count} чел.)\n\n"
                 "Бот готов к автономной работе!"
             )
             keyboard = [[{"text": "🔍 Найти квартиры сейчас", "callback_data": "cmd:check_now"}]]
@@ -740,7 +703,7 @@ class BotDaemon:
 
         except Exception as e:
             logger.error("Failed processing WebApp data: %s", e)
-            self.send_message(chat_id, f"❌ Ошибка при сохранении настроек: {e}")
+            self.send_message(chat_id, f"❌ Ошибка при сохранении настроек: {html.escape(str(e))}")
 
     # ---------------------------------------------------------
     # Callback Query Router
@@ -1141,10 +1104,14 @@ class BotDaemon:
     def _send_outreach_for_id(self, chat_id: str, listing_id: str) -> None:
         """Finds listing details and delivers copyable localized outreach text."""
         prefs = self.prefs_mgr.get_user_preferences(chat_id)
+        item = self.listing_db.get_listing(listing_id) if self.listing_db else None
+        target_title = (item.get("title") if item else None) or "Mieszkanie / Appartamento"
+        target_country = (item.get("country") if item else None) or prefs.country
+        target_city = (item.get("city") if item else None) or prefs.city
         msg = self.outreach_gen.generate_message(
-            title="Mieszkanie / Appartamento",
-            country=prefs.country,
-            city=prefs.city,
+            title=target_title,
+            country=target_country,
+            city=target_city,
             custom_params={
                 "tenant_name": prefs.tenant_name,
                 "people_desc": f"{prefs.people_count} osoby" if prefs.people_count > 1 else "1 osoby",

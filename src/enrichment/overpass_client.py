@@ -368,8 +368,8 @@ class OverpassClient:
         brand_regex = "Biedronka|Lidl|Carrefour|Dino|Auchan" if country == "poland" else "Conad|Coop|Esselunga|Pam|Despar|Alì|Ali"
         return f"""[out:json][timeout:5];
 (
-  node["shop"="supermarket"]["name"~"{brand_regex}"](around:{int(supermarket_radius)},{lat:.6f},{lon:.6f});
-  way["shop"="supermarket"]["name"~"{brand_regex}"](around:{int(supermarket_radius)},{lat:.6f},{lon:.6f});
+  node["shop"="supermarket"]["name"~"{brand_regex}",i](around:{int(supermarket_radius)},{lat:.6f},{lon:.6f});
+  way["shop"="supermarket"]["name"~"{brand_regex}",i](around:{int(supermarket_radius)},{lat:.6f},{lon:.6f});
   node["leisure"="park"](around:{int(park_radius)},{lat:.6f},{lon:.6f});
   way["leisure"="park"](around:{int(park_radius)},{lat:.6f},{lon:.6f});
   node["amenity"="school"](around:{int(school_radius)},{lat:.6f},{lon:.6f});

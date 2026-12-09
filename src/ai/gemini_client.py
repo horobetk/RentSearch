@@ -14,6 +14,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 from typing import Any, List, Optional, Type, TypeVar
 
 import certifi
@@ -28,7 +29,7 @@ except ImportError:
     errors = None  # type: ignore
     types = None  # type: ignore
 
-from src.ai.rate_limiter import RateLimiter
+from src.ai.rate_limiter import RateLimiter, RateLimitExceededError
 
 logger = logging.getLogger("rentsearch.ai.gemini_client")
 
@@ -36,6 +37,9 @@ T = TypeVar("T", bound=BaseModel)
 
 DEFAULT_MODEL_CASCADE = [
     "gemini-3.5-flash",
+    "gemini-2.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
     "gemini-3.8-flash",
     "gemini-3.1-flash-lite",
 ]
@@ -95,6 +99,7 @@ class GeminiClient:
         if not self.api_key and self.api_keys:
             self.api_key = self.api_keys[0]
         self._key_idx = 0
+        self._key_lock = threading.RLock()
         self.rate_limiter = rate_limiter or RateLimiter()
 
         primary_model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
@@ -160,33 +165,51 @@ class GeminiClient:
         )
 
         last_error = None
-        start_idx = self._key_idx if self.api_keys else 0
-        num_keys = max(1, len(self.api_keys))
+        with self._key_lock:
+            start_idx = self._key_idx if self.api_keys else 0
+            num_keys = max(1, len(self.api_keys))
 
         for offset in range(num_keys):
             active_idx = (start_idx + offset) % num_keys
             if self.api_keys and offset > 0:
                 next_key = self.api_keys[active_idx]
                 try:
-                    self._client = genai.Client(api_key=next_key)
-                    self.api_key = next_key
-                    self._key_idx = active_idx
+                    with self._key_lock:
+                        self._client = genai.Client(api_key=next_key)
+                        self.api_key = next_key
+                        self._key_idx = active_idx
                     logger.warning("Rotated Gemini API key to backup index %d due to quota limit.", active_idx)
                 except Exception as rot_exc:
                     last_error = rot_exc
                     continue
 
             rotate_key = False
+            has_backup_keys = len(self.api_keys) > 1 and (offset + 1 < num_keys)
             for model_name in self.model_cascade:
                 try:
+                    with self._key_lock:
+                        active_client = self._client
+
                     def _call():
-                        return self._client.models.generate_content(
+                        return active_client.models.generate_content(
                             model=model_name,
                             contents=contents,
                             config=config,
                         )
 
-                    response = self.rate_limiter.execute_with_retry(_call)
+                    if has_backup_keys and hasattr(self.rate_limiter, "wait"):
+                        # Pace RPM cleanly, but fail fast on 429 so backup keys rotate immediately instead of 75s sleep
+                        self.rate_limiter.wait()
+                        try:
+                            response = _call()
+                        except Exception as fast_exc:
+                            f_code = getattr(fast_exc, "code", None)
+                            f_str = str(fast_exc).lower()
+                            if f_code == 429 or "429" in f_str or "resource_exhausted" in f_str:
+                                raise fast_exc
+                            response = self.rate_limiter.execute_with_retry(_call)
+                    else:
+                        response = self.rate_limiter.execute_with_retry(_call)
 
                     if hasattr(response, "parsed") and response.parsed is not None:
                         if isinstance(response.parsed, response_schema):
@@ -200,6 +223,9 @@ class GeminiClient:
 
                     raise ValueError("Gemini returned empty response text and null parsed object.")
 
+                except RateLimitExceededError:
+                    raise
+
                 except Exception as exc:
                     last_error = exc
                     code = getattr(exc, "code", None)
@@ -209,7 +235,7 @@ class GeminiClient:
                         tok in exc_str for tok in ("404", "not found", "503", "unavailable", "high demand")
                     )
 
-                    if is_quota_err and len(self.api_keys) > 1 and offset + 1 < num_keys:
+                    if is_quota_err and has_backup_keys:
                         rotate_key = True
                         break
 

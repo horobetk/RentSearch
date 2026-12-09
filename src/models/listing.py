@@ -437,7 +437,8 @@ def detect_scam_warnings(listing: Any) -> List[str]:
     if isinstance(listing, dict):
         title = str(listing.get("title") or "")
         desc = str(listing.get("description") or "")
-        country = str(listing.get("country") or "Poland").lower()
+        inferred_country = "Italy" if str(listing.get("currency") or "").upper() == "EUR" else "Poland"
+        country = str(listing.get("country") or inferred_country).lower()
         deal_type = str(listing.get("deal_type") or "rent").lower()
         area = float(listing.get("area_sqm") or 0.0)
         price = float(
@@ -449,7 +450,8 @@ def detect_scam_warnings(listing: Any) -> List[str]:
     else:
         title = str(getattr(listing, "title", "") or "")
         desc = str(getattr(listing, "description", "") or "")
-        country = str(getattr(listing, "country", "Poland") or "Poland").lower()
+        inferred_country = "Italy" if str(getattr(listing, "currency", "") or "").upper() == "EUR" else "Poland"
+        country = str(getattr(listing, "country", None) or inferred_country).lower()
         deal_type = str(getattr(listing, "deal_type", "rent") or "rent").lower()
         area = float(getattr(listing, "area_sqm", 0.0) or 0.0)
         price = float(

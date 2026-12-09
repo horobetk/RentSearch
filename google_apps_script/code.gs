@@ -37,6 +37,21 @@ function doPost(e) {
 
     const action = String(payload.action || "").toLowerCase();
 
+    // Verify Telegram WebApp initData HMAC-SHA256 whenever provided
+    const cfg = getBotConfig();
+    if (payload.initData && String(payload.initData).trim().length > 0 && cfg.token) {
+      const auth = verifyTelegramInitData(String(payload.initData), cfg.token);
+      if (!auth.ok) {
+        return jsonResponse({ status: "error", error: "Invalid Telegram initData" });
+      }
+      if (auth.userId) {
+        payload.chat_id = auth.userId;
+        if (payload.admin_chat_id !== undefined) {
+          payload.admin_chat_id = auth.userId;
+        }
+      }
+    }
+
     // 0b. Mini App API Actions via POST
     if (action === "save_preferences" || action === "save_settings") {
       return handleSavePreferences(payload);
@@ -832,6 +847,94 @@ function triggerGitHubWorkflow(city, cfg) {
   }
 }
 
+function withScriptLock(fn) {
+  let lock = null;
+  try {
+    lock = LockService.getScriptLock();
+    lock.waitLock(15000);
+  } catch (_) {
+    lock = null;
+  }
+  try {
+    return fn();
+  } finally {
+    if (lock) {
+      try { lock.releaseLock(); } catch (_) {}
+    }
+  }
+}
+
+function escapeHtml(val) {
+  return String(val === null || val === undefined ? "" : val)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function isSafeHttpUrl(url) {
+  const s = String(url || "").trim();
+  return /^https?:\/\//i.test(s);
+}
+
+function verifyTelegramInitData(initData, botToken) {
+  try {
+    const raw = String(initData || "").trim();
+    if (!raw || !botToken) return { ok: false, error: "Empty initData" };
+    const pairs = raw.split("&");
+    let hashHex = "";
+    const checkPairs = [];
+    let userId = "";
+    for (let i = 0; i < pairs.length; i++) {
+      const eq = pairs[i].indexOf("=");
+      if (eq === -1) continue;
+      const k = decodeURIComponent(pairs[i].slice(0, eq));
+      const v = decodeURIComponent(pairs[i].slice(eq + 1).replace(/\+/g, " "));
+      if (k === "hash") {
+        hashHex = v.toLowerCase();
+      } else {
+        checkPairs.push(k + "=" + v);
+        if (k === "user") {
+          try {
+            const uObj = JSON.parse(v);
+            if (uObj && uObj.id) userId = String(uObj.id);
+          } catch (_) {}
+        }
+      }
+    }
+    if (!hashHex) return { ok: false, error: "Missing hash" };
+    checkPairs.sort();
+    const dataCheckString = checkPairs.join("\n");
+    const secretKeyBytes = Utilities.computeHmacSha256Signature(
+      Utilities.newBlob(botToken).getBytes(),
+      Utilities.newBlob("WebAppData").getBytes()
+    );
+    const calcBytes = Utilities.computeHmacSha256Signature(
+      Utilities.newBlob(dataCheckString).getBytes(),
+      secretKeyBytes
+    );
+    const calcHex = calcBytes.map(function (b) {
+      return (b < 0 ? b + 256 : b).toString(16).padStart(2, "0");
+    }).join("");
+    if (calcHex !== hashHex) {
+      return { ok: false, error: "Signature mismatch" };
+    }
+    return { ok: true, userId: userId };
+  } catch (err) {
+    return { ok: false, error: err.toString() };
+  }
+}
+
+function getSavedUserCity(chatId) {
+  try {
+    const prefsObj = JSON.parse(getPreferencesResponse(chatId).getContent());
+    const c = prefsObj && prefsObj.preferences && prefsObj.preferences.city ? String(prefsObj.preferences.city).toLowerCase() : "all";
+    return c || "all";
+  } catch (_) {
+    return "all";
+  }
+}
+
 function handleTelegramWebhookUpdate(update) {
   const cfg = getBotConfig();
   if (!cfg.token) return;
@@ -854,7 +957,7 @@ function handleTelegramWebhookUpdate(update) {
         if (userState.isNew && cfg.adminId && chatId !== cfg.adminId) {
           tgApiCall(cfg.token, "sendMessage", {
             chat_id: cfg.adminId,
-            text: "🔔 <b>Новый запрос на доступ:</b> <code>" + chatId + "</code>" + (username ? " (@" + username + ")" : ""),
+            text: "🔔 <b>Новый запрос на доступ:</b> <code>" + escapeHtml(chatId) + "</code>" + (username ? " (@" + escapeHtml(username) + ")" : ""),
             parse_mode: "HTML",
             reply_markup: {
               inline_keyboard: [[
@@ -903,26 +1006,28 @@ function handleTelegramWebhookUpdate(update) {
     } else if (cmd === "/wishlist") {
       sendWishlistMessageToChat(chatId, cfg);
     } else if (cmd === "/check_now" || cmd === "/search") {
-      const scanRes = triggerGitHubWorkflow("all", cfg);
+      const scanCity = getSavedUserCity(chatId);
+      const scanRes = triggerGitHubWorkflow(scanCity, cfg);
       tgApiCall(cfg.token, "sendMessage", {
         chat_id: chatId,
-        text: scanRes.ok ? "🔍 <b>Запущен фоновый Python+Vision поиск в GitHub Actions!</b>" : ("ℹ️ Ручной запуск: " + (scanRes.reason || "настройте GITHUB_TOKEN")),
+        text: scanRes.ok ? "🔍 <b>Запущен фоновый Python+Vision поиск в GitHub Actions!</b>" : ("ℹ️ Ручной запуск: " + escapeHtml(scanRes.reason || "настройте GITHUB_TOKEN")),
         parse_mode: "HTML"
       });
     } else if (cmd === "/admin" && userState.isAdmin) {
       const usersPayload = JSON.parse(getUsersResponse().getContent());
-      const rows = (usersPayload.user_list || []).slice(0, 15).map(u => "• <code>" + u.chat_id + "</code> " + u.username + " — <b>" + u.status + "</b>");
+      const rows = (usersPayload.user_list || []).slice(0, 15).map(u => "• <code>" + escapeHtml(u.chat_id) + "</code> " + escapeHtml(u.username) + " — <b>" + escapeHtml(u.status) + "</b>");
       tgApiCall(cfg.token, "sendMessage", {
         chat_id: chatId,
         text: "🛡️ <b>Админ-панель:</b>\n\n" + rows.join("\n") + "\n\nКоманды: <code>/approve ID</code> | <code>/ban ID</code>",
         parse_mode: "HTML"
       });
     } else if ((cmd === "/approve" || cmd === "/ban") && parts[1] && userState.isAdmin) {
+      const targetUid = String(parts[1]).trim();
       const st = cmd === "/approve" ? "active" : "banned";
-      setUserStatusInSheet(parts[1], st);
-      tgApiCall(cfg.token, "sendMessage", { chat_id: chatId, text: "✅ Пользователь <code>" + parts[1] + "</code> → <b>" + st + "</b>", parse_mode: "HTML" });
+      setUserStatusInSheet(targetUid, st);
+      tgApiCall(cfg.token, "sendMessage", { chat_id: chatId, text: "✅ Пользователь <code>" + escapeHtml(targetUid) + "</code> → <b>" + st + "</b>", parse_mode: "HTML" });
       if (st === "active") {
-        tgApiCall(cfg.token, "sendMessage", { chat_id: parts[1], text: "🎉 <b>Ваш аккаунт активирован!</b> Нажмите /start.", parse_mode: "HTML" });
+        tgApiCall(cfg.token, "sendMessage", { chat_id: targetUid, text: "🎉 <b>Ваш аккаунт активирован!</b> Нажмите /start.", parse_mode: "HTML" });
       }
     }
     return;
@@ -931,40 +1036,84 @@ function handleTelegramWebhookUpdate(update) {
   if (update.callback_query) {
     const cb = update.callback_query;
     const chatId = String((cb.message && cb.message.chat && cb.message.chat.id) || cb.from.id);
+    const messageId = cb.message && cb.message.message_id ? cb.message.message_id : null;
     const data = String(cb.data || "");
     const userState = checkOrRegisterUserInSheet(chatId, cb.from.username || "", cfg);
     if (userState.status !== "active") {
       tgApiCall(cfg.token, "answerCallbackQuery", { callback_query_id: cb.id, text: "⛔ Доступ ограничен", show_alert: true });
       return;
     }
-    tgApiCall(cfg.token, "answerCallbackQuery", { callback_query_id: cb.id });
 
     if (data.startsWith("admin:") && userState.isAdmin) {
+      tgApiCall(cfg.token, "answerCallbackQuery", { callback_query_id: cb.id });
       const segs = data.split(":");
       if (segs[1] === "approve" && segs[2]) {
-        setUserStatusInSheet(segs[2], "active");
-        tgApiCall(cfg.token, "sendMessage", { chat_id: chatId, text: "✅ Одобрен: <code>" + segs[2] + "</code>", parse_mode: "HTML" });
-        tgApiCall(cfg.token, "sendMessage", { chat_id: segs[2], text: "🎉 <b>Ваш доступ открыт!</b> Нажмите /start.", parse_mode: "HTML" });
+        const uid = String(segs[2]).trim();
+        setUserStatusInSheet(uid, "active");
+        tgApiCall(cfg.token, "sendMessage", { chat_id: chatId, text: "✅ Одобрен: <code>" + escapeHtml(uid) + "</code>", parse_mode: "HTML" });
+        tgApiCall(cfg.token, "sendMessage", { chat_id: uid, text: "🎉 <b>Ваш доступ открыт!</b> Нажмите /start.", parse_mode: "HTML" });
       } else if (segs[1] === "ban" && segs[2]) {
-        setUserStatusInSheet(segs[2], "banned");
-        tgApiCall(cfg.token, "sendMessage", { chat_id: chatId, text: "⛔ Заблокирован: <code>" + segs[2] + "</code>", parse_mode: "HTML" });
+        const uid = String(segs[2]).trim();
+        setUserStatusInSheet(uid, "banned");
+        tgApiCall(cfg.token, "sendMessage", { chat_id: chatId, text: "⛔ Заблокирован: <code>" + escapeHtml(uid) + "</code>", parse_mode: "HTML" });
+      } else if (segs[1] === "pending" || segs[1] === "refresh") {
+        const usersPayload = JSON.parse(getUsersResponse().getContent());
+        const ulist = (usersPayload.user_list || []).filter(u => segs[1] === "refresh" || u.status === "pending");
+        const lines = ulist.slice(0, 15).map(u => "• <code>" + escapeHtml(u.chat_id) + "</code> " + escapeHtml(u.username) + " — <b>" + escapeHtml(u.status) + "</b>");
+        tgApiCall(cfg.token, "sendMessage", {
+          chat_id: chatId,
+          text: lines.length ? ("🛡️ <b>Пользователи:</b>\n" + lines.join("\n")) : "ℹ️ Список пуст.",
+          parse_mode: "HTML"
+        });
       }
     } else if (data.startsWith("fav:") || data.startsWith("pass:")) {
-      const parts = data.split(":");
-      saveDecisionRecord(chatId, parts[1], parts[0] === "fav" ? "wishlist" : "archived");
-      tgApiCall(cfg.token, "sendMessage", {
-        chat_id: chatId,
-        text: parts[0] === "fav" ? "❤️ Добавлено в избранное!" : "👎 Скрыто в архив."
-      });
+      const colonIdx = data.indexOf(":");
+      const verb = data.slice(0, colonIdx);
+      const listingId = data.slice(colonIdx + 1).trim();
+      if (listingId) {
+        saveDecisionRecord(chatId, listingId, verb === "fav" ? "wishlist" : "archived");
+      }
+      const feedback = verb === "fav" ? "❤️ Добавлено в избранное!" : "👎 Скрыто в архив";
+      tgApiCall(cfg.token, "answerCallbackQuery", { callback_query_id: cb.id, text: feedback });
+      if (verb === "pass" && messageId) {
+        tgApiCall(cfg.token, "editMessageReplyMarkup", {
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: { inline_keyboard: [] }
+        });
+      } else if (verb === "fav") {
+        tgApiCall(cfg.token, "sendMessage", { chat_id: chatId, text: feedback });
+      }
     } else if (data === "cmd:check_now") {
-      const scanRes = triggerGitHubWorkflow("all", cfg);
+      tgApiCall(cfg.token, "answerCallbackQuery", { callback_query_id: cb.id });
+      const scanCity = getSavedUserCity(chatId);
+      const scanRes = triggerGitHubWorkflow(scanCity, cfg);
       tgApiCall(cfg.token, "sendMessage", {
         chat_id: chatId,
-        text: scanRes.ok ? "🔍 <b>Скан запущен!</b>" : ("ℹ️ " + (scanRes.reason || "настройте GITHUB_TOKEN")),
+        text: scanRes.ok ? "🔍 <b>Скан запущен!</b>" : ("ℹ️ " + escapeHtml(scanRes.reason || "настройте GITHUB_TOKEN")),
         parse_mode: "HTML"
       });
     } else if (data === "cmd:wishlist") {
+      tgApiCall(cfg.token, "answerCallbackQuery", { callback_query_id: cb.id });
       sendWishlistMessageToChat(chatId, cfg);
+    } else if (data === "cmd:settings") {
+      tgApiCall(cfg.token, "answerCallbackQuery", { callback_query_id: cb.id });
+      const sKb = cfg.webappUrl
+        ? { inline_keyboard: [[{ text: "⚙️ Открыть карту и настройки", web_app: { url: buildWebAppUrl(cfg.webappUrl, "settings") } }]] }
+        : undefined;
+      tgApiCall(cfg.token, "sendMessage", {
+        chat_id: chatId,
+        text: "⚙️ Откройте настройки и полигон карты по кнопке ниже:",
+        reply_markup: sKb
+      });
+    } else if (data === "cmd:status") {
+      tgApiCall(cfg.token, "answerCallbackQuery", { callback_query_id: cb.id });
+      tgApiCall(cfg.token, "sendMessage", {
+        chat_id: chatId,
+        text: "✅ Бот работает в облачном режиме 24/7. Проверка объявлений каждые 2 часа."
+      });
+    } else {
+      tgApiCall(cfg.token, "answerCallbackQuery", { callback_query_id: cb.id });
     }
   }
 }
@@ -987,9 +1136,10 @@ function sendWishlistMessageToChat(chatId, cfg) {
   }
   const lines = items.slice(0, 10).map((it, idx) => {
     const price = it.effective_price || it.true_monthly_cost || 0;
-    const curr = it.currency || "PLN";
-    const title = String(it.title || "Объявление").replace(/[<>&]/g, "");
-    return (idx + 1) + ". " + (it.url ? ('<a href="' + it.url + '">' + title + "</a>") : title) + " — <b>" + price + " " + curr + "</b>";
+    const curr = escapeHtml(it.currency || "PLN");
+    const title = escapeHtml(it.title || "Объявление");
+    const safeUrl = isSafeHttpUrl(it.url) ? escapeHtml(String(it.url).trim()) : "";
+    return (idx + 1) + ". " + (safeUrl ? ('<a href="' + safeUrl + '">' + title + "</a>") : title) + " — <b>" + escapeHtml(price) + " " + curr + "</b>";
   });
   tgApiCall(cfg.token, "sendMessage", {
     chat_id: chatId,
@@ -1010,7 +1160,7 @@ function upsertListingMetadata(ss, item) {
   }
   const meta = {
     id: id,
-    title: String(item.title || "").replace(/""/g, '"').trim(),
+    title: String(item.title || "").replace(/^'+/, "").replace(/""/g, '"').trim(),
     url: String(item.url || ""),
     photos: Array.isArray(item.photos) ? item.photos.slice(0, 8) : [],
     deal_type: String(item.deal_type || "rent"),
@@ -1083,6 +1233,10 @@ function collectListingsFromSheets(params, includeArchived) {
   const listings = [];
   const cityFilter = String(params.city || "all").toLowerCase();
 
+  const dealFilter = String(params.deal_type || "all").toLowerCase();
+  const propFilter = String(params.property_type || "all").toLowerCase();
+  const maxPriceFilter = params.max_price ? Number(params.max_price) : null;
+
   tabNames.forEach(tabName => {
     if (cityFilter === "warsaw" && tabName.indexOf("Poland") === -1) return;
     if (cityFilter === "venezia" && tabName.indexOf("Italy") === -1) return;
@@ -1093,7 +1247,8 @@ function collectListingsFromSheets(params, includeArchived) {
     const range = sheet.getRange(2, 1, numRows, numCols);
     const rows = range.getValues();
     const formulas = range.getFormulas();
-    for (let i = 0; i < rows.length; i++) {
+    // Iterate newest rows first so newly scraped listings never get truncated past row 50
+    for (let i = rows.length - 1; i >= 0; i--) {
       const r = rows[i];
       const f = formulas[i] || [];
       const id = String(r[0] || "").trim();
@@ -1101,8 +1256,13 @@ function collectListingsFromSheets(params, includeArchived) {
       const st = decisions[id] || "new";
       if (!includeArchived && (st === "archived" || st === "wishlist")) continue;
       const meta = metaMap[id] || {};
+      const itemDeal = String(meta.deal_type || "rent").toLowerCase();
+      const itemProp = String(meta.property_type || "apartment").toLowerCase();
       const area = Number(r[8] || 0);
       const effPrice = Number(r[4] || r[3] || 0);
+      if (dealFilter !== "all" && itemDeal !== dealFilter) continue;
+      if (propFilter !== "all" && itemProp !== propFilter) continue;
+      if (maxPriceFilter && effPrice > maxPriceFilter) continue;
       const formulaUrl = extractUrlFromHyperlinkFormula(f[1]);
       const rawTitle = String(r[1] || "").trim();
       const formulaTitle = extractTitleFromHyperlinkFormula(f[1]);
@@ -1135,8 +1295,8 @@ function collectListingsFromSheets(params, includeArchived) {
         lease_terms: String(r[20] || ""),
         ai_summary: String(r[22] || ""),
         source: String(meta.source || "sheets"),
-        deal_type: String(meta.deal_type || "rent"),
-        property_type: String(meta.property_type || "apartment"),
+        deal_type: itemDeal,
+        property_type: itemProp,
         url: String(meta.url || formulaUrl || ""),
         photos: Array.isArray(meta.photos) ? meta.photos : [],
         scam_warnings: Array.isArray(meta.scam_warnings) ? meta.scam_warnings : [],
@@ -1154,30 +1314,34 @@ function collectListingsFromSheets(params, includeArchived) {
 
 function getListingsResponse(params) {
   const listings = collectListingsFromSheets(params || {}, false);
-  return jsonResponse({ status: "ok", count: listings.length, listings: listings.slice(0, 50) });
+  const limit = Math.max(1, Math.min(100, Number((params && params.limit) || 50)));
+  const sliced = listings.slice(0, limit);
+  return jsonResponse({ status: "ok", count: sliced.length, total_count: listings.length, listings: sliced });
 }
 
 function savePreferencesRecord(prefs) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName("User Preferences");
-  if (!sheet) {
-    sheet = ss.insertSheet("User Preferences");
-    sheet.appendRow(["chat_id", "json_payload", "updated_at"]);
-    sheet.getRange("A:A").setNumberFormat("@");
-  }
-  const cid = String(prefs.chat_id || "741845719").trim();
-  const idx = findRowById(sheet, cid);
-  const now = new Date().toISOString();
-  const toSave = Object.assign({}, prefs, { chat_id: cid, updated_at: now, is_default: false });
-  const raw = JSON.stringify(toSave);
-  if (idx > 0) {
-    sheet.getRange(idx, 1).setNumberFormat("@");
-    sheet.getRange(idx, 1, 1, 3).setValues([[cid, raw, now]]);
-  } else {
-    sheet.appendRow([cid, raw, now]);
-    sheet.getRange(sheet.getLastRow(), 1).setNumberFormat("@");
-  }
-  return toSave;
+  return withScriptLock(function () {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sheet = ss.getSheetByName("User Preferences");
+    if (!sheet) {
+      sheet = ss.insertSheet("User Preferences");
+      sheet.appendRow(["chat_id", "json_payload", "updated_at"]);
+      sheet.getRange("A:A").setNumberFormat("@");
+    }
+    const cid = String(prefs.chat_id || "741845719").trim();
+    const idx = findRowById(sheet, cid);
+    const now = new Date().toISOString();
+    const toSave = Object.assign({}, prefs, { chat_id: cid, updated_at: now, is_default: false });
+    const raw = JSON.stringify(toSave);
+    if (idx > 0) {
+      sheet.getRange(idx, 1).setNumberFormat("@");
+      sheet.getRange(idx, 1, 1, 3).setValues([[cid, raw, now]]);
+    } else {
+      sheet.appendRow([cid, raw, now]);
+      sheet.getRange(sheet.getLastRow(), 1).setNumberFormat("@");
+    }
+    return toSave;
+  });
 }
 
 function handleSavePreferences(payload) {
@@ -1206,26 +1370,31 @@ function getPreferencesResponse(chatId) {
 }
 
 function saveDecisionRecord(chatId, listingId, state) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName("User Decisions");
-  if (!sheet) {
-    sheet = ss.insertSheet("User Decisions");
-    sheet.appendRow(["chat_id", "listing_id", "state", "updated_at"]);
-  }
-  const cid = String(chatId);
-  const lid = String(listingId);
-  const st = String(state);
-  const now = new Date().toISOString();
-  if (sheet.getLastRow() > 1) {
-    const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
-    for (let i = 0; i < rows.length; i++) {
-      if (String(rows[i][0]).trim() === cid && String(rows[i][1]).trim() === lid) {
-        sheet.getRange(i + 2, 1, 1, 4).setValues([[cid, lid, st, now]]);
-        return;
+  return withScriptLock(function () {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sheet = ss.getSheetByName("User Decisions");
+    if (!sheet) {
+      sheet = ss.insertSheet("User Decisions");
+      sheet.appendRow(["chat_id", "listing_id", "state", "updated_at"]);
+      sheet.getRange("A:A").setNumberFormat("@");
+    }
+    const cid = String(chatId);
+    const lid = String(listingId);
+    const st = String(state);
+    const now = new Date().toISOString();
+    if (sheet.getLastRow() > 1) {
+      const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+      for (let i = 0; i < rows.length; i++) {
+        if (String(rows[i][0]).trim() === cid && String(rows[i][1]).trim() === lid) {
+          sheet.getRange(i + 2, 1).setNumberFormat("@");
+          sheet.getRange(i + 2, 1, 1, 4).setValues([[cid, lid, st, now]]);
+          return;
+        }
       }
     }
-  }
-  sheet.appendRow([cid, lid, st, now]);
+    sheet.appendRow([cid, lid, st, now]);
+    sheet.getRange(sheet.getLastRow(), 1).setNumberFormat("@");
+  });
 }
 
 function handleSetDecision(payload) {
@@ -1246,13 +1415,20 @@ function handleAdminSetStatus(payload) {
   if (caller !== cfg.adminId) {
     return jsonResponse({ status: "error", error: "Forbidden: admin only" });
   }
-  setUserStatusInSheet(payload.target_chat_id, payload.status);
-  return jsonResponse({ status: "ok", target_chat_id: payload.target_chat_id, new_status: payload.status });
+  return withScriptLock(function () {
+    setUserStatusInSheet(payload.target_chat_id, payload.status);
+    return jsonResponse({ status: "ok", target_chat_id: payload.target_chat_id, new_status: payload.status });
+  });
 }
 
 function handleTriggerScanAction(payload) {
   const cfg = getBotConfig();
-  const res = triggerGitHubWorkflow(payload.city || "all", cfg);
+  const caller = String((payload && (payload.admin_chat_id || payload.chat_id)) || "").trim();
+  if (caller !== cfg.adminId) {
+    return jsonResponse({ status: "error", error: "Forbidden: admin only" });
+  }
+  const scanCity = payload && payload.city ? payload.city : getSavedUserCity(caller);
+  const res = triggerGitHubWorkflow(scanCity || "all", cfg);
   return jsonResponse({ status: res.ok ? "ok" : "error", message: res.ok ? "Скан запущен в GitHub Actions!" : res.reason });
 }
 
@@ -1262,27 +1438,29 @@ function handleCleanupSampleRows(payload) {
   if (caller !== cfg.adminId) {
     return jsonResponse({ status: "error", error: "Forbidden: admin only" });
   }
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const targets = [
-    { name: "Poland (Warszawa)", col: 1 },
-    { name: "Italy (Venezia)", col: 1 },
-    { name: "Listings Metadata", col: 1 },
-    { name: "User Decisions", col: 2 }
-  ];
-  let removed = 0;
-  targets.forEach(t => {
-    const sheet = ss.getSheetByName(t.name);
-    if (!sheet || sheet.getLastRow() <= 1) return;
-    const lastRow = sheet.getLastRow();
-    const vals = sheet.getRange(2, t.col, lastRow - 1, 1).getValues();
-    for (let i = vals.length - 1; i >= 0; i--) {
-      const id = String(vals[i][0] || "").trim();
-      if (!id || /^(stress_|sample_|demo_)/i.test(id)) {
-        sheet.deleteRow(i + 2);
-        removed++;
+  return withScriptLock(function () {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const targets = [
+      { name: "Poland (Warszawa)", col: 1 },
+      { name: "Italy (Venezia)", col: 1 },
+      { name: "Listings Metadata", col: 1 },
+      { name: "User Decisions", col: 2 }
+    ];
+    let removed = 0;
+    targets.forEach(t => {
+      const sheet = ss.getSheetByName(t.name);
+      if (!sheet || sheet.getLastRow() <= 1) return;
+      const lastRow = sheet.getLastRow();
+      const vals = sheet.getRange(2, t.col, lastRow - 1, 1).getValues();
+      for (let i = vals.length - 1; i >= 0; i--) {
+        const id = String(vals[i][0] || "").trim();
+        if (!id || /^(stress_|sample_|demo_)/i.test(id)) {
+          sheet.deleteRow(i + 2);
+          removed++;
+        }
       }
-    }
+    });
+    return jsonResponse({ status: "ok", removed: removed });
   });
-  return jsonResponse({ status: "ok", removed: removed });
 }
 

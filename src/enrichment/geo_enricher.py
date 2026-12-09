@@ -428,9 +428,11 @@ class GeoEnricher:
                 except Exception as e:
                     logger.debug("Cached geo payload mismatch: %s. Re-enriching.", e)
 
-        # 2. City Center Commute Routing
+        # 2. City Center (or custom destination) Commute Routing
         primary_landmark, secondary_landmark = self._resolve_landmarks(country, city)
-        p_dist_km, p_dur_min = self._compute_commute(lat, lon, primary_landmark[0], primary_landmark[1])
+        drive_target_lat = dest_lat if dest_lat is not None else primary_landmark[0]
+        drive_target_lon = dest_lon if dest_lon is not None else primary_landmark[1]
+        p_dist_km, p_dur_min = self._compute_commute(lat, lon, drive_target_lat, drive_target_lon)
 
         sec_dist_km: Optional[float] = None
         sec_dur_min: Optional[float] = None

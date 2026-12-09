@@ -5,6 +5,7 @@ Extracts rental listings using Next.js __NEXT_DATA__ payload with HTML fallback.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -145,6 +146,8 @@ class OtodomScraper(BaseScraper):
                 if price_val is None:
                     continue
                 price_pln = float(price_val)
+                if price_pln <= 0:
+                    continue
 
                 rent_price_obj = item.get("rentPrice") or {}
                 admin_fee = float(rent_price_obj.get("value")) if rent_price_obj.get("value") is not None else None
@@ -173,9 +176,11 @@ class OtodomScraper(BaseScraper):
                 images = item.get("images") or []
                 for img in images:
                     if isinstance(img, dict):
-                        img_url = img.get("large") or img.get("medium") or img.get("small")
+                        img_url = img.get("large") or img.get("medium") or img.get("small") or img.get("url") or img.get("src")
                         if img_url:
-                            photos.append(img_url)
+                            photos.append(str(img_url))
+                    elif isinstance(img, str) and img.startswith("http"):
+                        photos.append(img)
 
                 listing = RentalListing(
                     id=f"otodom_{ad_id}",
@@ -227,6 +232,8 @@ class OtodomScraper(BaseScraper):
                 link_elem = card.select_one("a[href*='/pl/oferta/']") or card.find("a", href=True)
                 href = link_elem["href"] if link_elem else f"/pl/oferta/card_{idx}"
                 url = href if href.startswith("http") else f"https://www.otodom.pl{href}"
+                id_match = re.search(r"-ID([a-zA-Z0-9]+)", url)
+                fallback_id = id_match.group(1) if id_match else hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
 
                 price_elem = card.select_one("[data-cy='listing-item-price']")
                 price_text = price_elem.get_text(strip=True) if price_elem else ""
@@ -234,9 +241,17 @@ class OtodomScraper(BaseScraper):
                 if not match:
                     continue
                 price_pln = float(match.group(1).replace(" ", ""))
+                if price_pln <= 0:
+                    continue
+
+                card_photos: List[str] = []
+                for img_el in card.select("img"):
+                    src = img_el.get("src") or img_el.get("data-src") or ""
+                    if isinstance(src, str) and src.startswith("http") and "placeholder" not in src.lower():
+                        card_photos.append(src)
 
                 listing = RentalListing(
-                    id=f"otodom_card_{idx}",
+                    id=f"otodom_{fallback_id}",
                     source="otodom",
                     country="Poland",
                     city="Warsaw",
@@ -250,7 +265,7 @@ class OtodomScraper(BaseScraper):
                     latitude=WARSAW_DEFAULT_CENTER[0],
                     longitude=WARSAW_DEFAULT_CENTER[1],
                     description=title,
-                    photos=[],
+                    photos=card_photos[:8],
                     deal_type=clean_deal,
                     property_type=clean_prop,
                 )

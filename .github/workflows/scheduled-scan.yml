@@ -42,7 +42,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Restore RentSearch SQLite DB & dedup cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             data/rentsearch.db
@@ -75,3 +75,14 @@ jobs:
             --limit "${{ inputs.limit || '10' }}" \
             --telegram \
             --sync-sheets
+
+      - name: Save RentSearch SQLite DB & dedup cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/rentsearch.db
+            data/seen_listings.json
+            data/user_preferences.json
+            data/cache
+          key: rentsearch-state-${{ github.run_id }}

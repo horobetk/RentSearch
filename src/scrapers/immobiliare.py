@@ -5,6 +5,7 @@ Parses listing cards and Next.js state with deal/property parameterization and g
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -176,14 +177,14 @@ class ImmobiliareScraper(BaseScraper):
                 url = href if href.startswith("http") else f"https://www.immobiliare.it{href}"
 
                 id_match = re.search(r"/annunci/(\d+)", url)
-                ad_id = id_match.group(1) if id_match else f"card_{idx}"
+                ad_id = id_match.group(1) if id_match else hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
 
                 title = link_elem.get_text(strip=True) or "Immobile a Venezia"
 
-                # Price parsing (e.g. "€ 850" or "€ 1.200")
+                # Price parsing (e.g. "€ 850", "€ 850,00" or "€ 1.200")
                 price_elem = card.select_one("li.in-reListCard__item--main") or card.find(string=re.compile(r"€"))
                 price_text = price_elem.get_text(strip=True) if hasattr(price_elem, "get_text") else str(price_elem or "")
-                price_match = re.search(r"€\s*([\d\.]+)", price_text.replace("\xa0", " "))
+                price_match = re.search(r"€\s*([\d\.]+)(?:,\d{1,2})?", price_text.replace("\xa0", " "))
                 if not price_match:
                     continue
                 price_str = price_match.group(1).replace(".", "")

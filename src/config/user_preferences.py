@@ -119,11 +119,17 @@ class UserPreferences(BaseModel):
         5. City mismatch
         """
         if isinstance(listing, dict):
-            price = (
-                listing.get("price_pln")
-                or listing.get("price_eur")
-                or listing.get("effective_price")
-            )
+            country_raw = str(listing.get("country") or "").strip().lower()
+            is_eur_listing = country_raw in ("italy", "italia", "it") or str(listing.get("currency") or "").upper() == "EUR"
+            if is_eur_listing and listing.get("price_eur") is not None:
+                price = listing.get("price_eur")
+            elif listing.get("price_pln") is not None:
+                price = listing.get("price_pln")
+            elif listing.get("price_eur") is not None:
+                price = listing.get("price_eur")
+            else:
+                price = listing.get("effective_price")
+            listing_currency = str(listing.get("currency") or ("EUR" if listing.get("price_eur") is not None or country_raw in ("italy", "italia", "it") else "PLN")).upper()
             city_val = listing.get("city")
             deal_val = listing.get("deal_type")
             prop_val = listing.get("property_type")
@@ -135,11 +141,11 @@ class UserPreferences(BaseModel):
             if prop_val is None:
                 prop_val = "apartment"
         else:
-            price = (
-                getattr(listing, "effective_price", None)
-                or getattr(listing, "price_pln", None)
-                or getattr(listing, "price_eur", None)
-            )
+            p_eff = getattr(listing, "effective_price", None)
+            p_pln = getattr(listing, "price_pln", None)
+            p_eur = getattr(listing, "price_eur", None)
+            price = p_eff if p_eff is not None else (p_pln if p_pln is not None else p_eur)
+            listing_currency = str(getattr(listing, "currency", None) or ("EUR" if p_eur is not None else "PLN")).upper()
             city_val = getattr(listing, "city", None)
             deal_val = getattr(listing, "deal_type", None) or "rent"
             prop_val = getattr(listing, "property_type", None) or "apartment"
@@ -157,7 +163,7 @@ class UserPreferences(BaseModel):
                 return False
 
         # 3. Boundary polygon check
-        if self.boundary_polygon is not None:
+        if self.boundary_polygon and len(self.boundary_polygon) >= 3:
             if lat_val is None or lon_val is None:
                 return False
             try:
@@ -167,13 +173,19 @@ class UserPreferences(BaseModel):
             except Exception:
                 return False
 
-        # 4. Price check
+        # 4. Price check (with PLN <-> EUR conversion when comparing cross-currency)
         if price is not None:
+            pref_curr = str(self.currency or "PLN").upper()
+            cmp_price = float(price)
+            if pref_curr == "PLN" and listing_currency == "EUR":
+                cmp_price = cmp_price * 4.30
+            elif pref_curr == "EUR" and listing_currency == "PLN":
+                cmp_price = cmp_price / 4.30
             if self.max_price is not None:
                 budget_ceiling = float(self.max_price) if strict else float(self.max_price) * 1.15
-                if float(price) > budget_ceiling:
+                if cmp_price > budget_ceiling:
                     return False
-            if self.min_price is not None and float(price) < float(self.min_price):
+            if self.min_price is not None and cmp_price < float(self.min_price):
                 return False
 
         # 5. City check (if specified)

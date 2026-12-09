@@ -828,19 +828,6 @@ class ListingDatabase:
                         (str(chat_id), record["composite_id"], record["state"], record["state_updated_at"], None),
                     )
 
-                if chat_id is not None and record["state"] in ("wishlist", "archived"):
-                    self._conn.execute(
-                        """
-                        INSERT INTO user_decisions (chat_id, composite_id, state, updated_at, notes)
-                        VALUES (?, ?, ?, ?, ?)
-                        ON CONFLICT(chat_id, composite_id) DO UPDATE SET
-                            state = excluded.state,
-                            updated_at = excluded.updated_at,
-                            notes = excluded.notes
-                        """,
-                        (str(chat_id), record["composite_id"], record["state"], record["state_updated_at"], None),
-                    )
-
     def set_decision(
         self,
         composite_id: str,

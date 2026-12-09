@@ -246,8 +246,9 @@
 <div class="container">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
     <h1>⚙️ Настройки поиска</h1>
-    <a href="./app.html#settings" style="font-size:12px;color:#93c5fd;text-decoration:none;font-weight:600;">🚀 Mini App 2.0 →</a>
+    <a id="miniapp-link" href="./app.html#settings" style="font-size:12px;color:#93c5fd;text-decoration:none;font-weight:600;">🚀 Mini App 2.0 →</a>
   </div>
+  <div id="settings-toast" style="display:none;position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:#0f172a;color:#f8fafc;border:1px solid #38bdf8;padding:10px 16px;border-radius:999px;font-size:13px;font-weight:600;z-index:9999;box-shadow:0 8px 24px rgba(0,0,0,0.45);"></div>
   <p class="subtitle">Настройте критерии квартир и частоту автоматического мониторинга.</p>
 
   <!-- Section 1: Location & Budget -->
@@ -640,8 +641,31 @@
         console.warn("Could not parse boundary_polygon parameter:", e);
       }
     }
+  function showToast(msg, isError) {
+    const el = document.getElementById("settings-toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.style.borderColor = isError ? "#ef4444" : "#22c55e";
+    el.style.display = "block";
+    clearTimeout(window.__toastTimer);
+    window.__toastTimer = setTimeout(() => { el.style.display = "none"; }, 3000);
+  }
+
+  try {
+    const miniLink = document.getElementById("miniapp-link");
+    if (miniLink && window.location.search) {
+      miniLink.href = "./app.html" + window.location.search + "#settings";
+    }
     if (Object.keys(initialPrefs).length > 0) {
       initFromPreferences(initialPrefs);
+    } else if (window.RentSearchAPI) {
+      window.RentSearchAPI.getPreferences()
+        .then(res => {
+          if (res && res.preferences) {
+            initFromPreferences(res.preferences);
+          }
+        })
+        .catch(() => {});
     } else if (typeof fetch === "function") {
       fetch("/api/preferences")
         .then(r => r.ok ? r.json() : null)
@@ -656,7 +680,7 @@
     console.error("Error parsing URL parameters:", e);
   }
 
-  function saveSettings() {
+  async function saveSettings() {
     const city = document.getElementById("city-select").value;
     const dealType = (document.getElementById("deal-type-select")?.value || document.getElementById("deal-type")?.value || "rent").toLowerCase();
     const propertyType = (document.getElementById("property-type-select")?.value || document.getElementById("property-type")?.value || "apartment").toLowerCase();
@@ -693,12 +717,19 @@
       people_count: peopleCount
     };
 
-    if (typeof fetch === "function") {
-      fetch("/api/preferences", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      }).catch(() => {});
+    if (window.RentSearchAPI) {
+      try {
+        const res = await window.RentSearchAPI.savePreferences(payload);
+        if (res && res.ok !== false && res.status !== "error") {
+          showToast("✅ Настройки сохранены!");
+          return;
+        }
+        showToast("❌ " + ((res && res.error) || "Не удалось сохранить настройки"), true);
+        return;
+      } catch (err) {
+        showToast("❌ Ошибка сохранения: " + (err && err.message ? err.message : err), true);
+        return;
+      }
     }
 
     if (tg && tg.sendData) {
@@ -710,7 +741,7 @@
         console.warn("Telegram WebApp.sendData unavailable outside Telegram client:", err);
       }
     }
-    alert("✅ Настройки сохранены!\n\n" + JSON.stringify(payload, null, 2));
+    showToast("✅ Настройки сохранены!");
   }
 
   document.addEventListener("DOMContentLoaded", () => {

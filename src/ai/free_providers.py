@@ -165,6 +165,12 @@ class FreeMultiProviderAnalyzer:
                     return parse_gemini_analysis_response(raw_text, listing)
                 except Exception as exc:
                     last_err = exc
+                    err_low = str(exc).lower()
+                    same_model = provider.get("vision_model") == provider.get("text_model")
+                    is_hard_limit = any(tok in err_low for tok in ("401", "403", "429", "timed out", "timeout"))
+                    if same_model and is_hard_limit:
+                        logger.warning("Free Vision provider '%s' failed (%s); skipping identical text model.", provider["name"], exc)
+                        continue
                     logger.warning("Free Vision provider '%s' failed (%s); trying text fallback.", provider["name"], exc)
 
             # 2. Try text-only fallback on same provider

@@ -6,6 +6,7 @@ coordinates (Venezia Centro, Mestre, Marghera), deal/property parameterization, 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -234,7 +235,7 @@ class SubitoScraper(BaseScraper):
                 url = href if href.startswith("http") else f"https://www.subito.it{href}"
 
                 id_match = re.search(r"(\d+)\.htm", url)
-                ad_id = id_match.group(1) if id_match else f"card_{idx}"
+                ad_id = id_match.group(1) if id_match else hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
 
                 title_elem = card.select_one('h2, h3, [class*="title"]') or link_elem
                 title = title_elem.get_text(strip=True) if title_elem else "Immobile a Venezia"
@@ -245,7 +246,7 @@ class SubitoScraper(BaseScraper):
                     if hasattr(price_elem, "get_text")
                     else str(price_elem or "")
                 )
-                price_match = re.search(r"([\d\.]+)\s*€", price_text.replace("\xa0", " "))
+                price_match = re.search(r"([\d\.]+)(?:,\d{1,2})?\s*€", price_text.replace("\xa0", " "))
                 if not price_match:
                     continue
                 price_eur = float(price_match.group(1).replace(".", ""))

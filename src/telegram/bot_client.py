@@ -313,8 +313,9 @@ class TelegramBotClient:
         except (ValueError, TypeError):
             area_sqm = 0.0
 
+        base_for_sqm = base_rent if base_rent > 0 else total_cost
         if area_sqm > 0 and total_cost > 0:
-            sqm_price = round(total_cost / area_sqm, 1)
+            sqm_price = round(base_for_sqm / area_sqm, 1)
             sqm_unit = "zł/m²" if curr == "PLN" else f"{curr}/m²"
             price_line = f"💰 <b>Полная стоимость: {total_cost:,.0f} {curr} / мес ({sqm_price:.1f} {sqm_unit})</b>"
         else:
@@ -345,7 +346,9 @@ class TelegramBotClient:
             lines.append(f"<b>🔥 Снижение цены: -{drop:,.0f} {curr} (-{pct_str})</b>")
 
         # Commute rendering: Driving and Public Transit
-        car_duration = data.get("center_duration_min") or geo_sub.get("city_center_duration_min")
+        car_duration = data.get("center_duration_min")
+        if car_duration is None:
+            car_duration = geo_sub.get("city_center_duration_min")
         if car_duration is None:
             car_duration = 20.0
         try:
@@ -353,9 +356,9 @@ class TelegramBotClient:
         except (ValueError, TypeError):
             car_duration = 20.0
 
-        trans_duration = transit_duration_min if transit_duration_min is not None else (
-            data.get("transit_duration_min") or geo_sub.get("transit_duration_min")
-        )
+        trans_duration = transit_duration_min if transit_duration_min is not None else data.get("transit_duration_min")
+        if trans_duration is None:
+            trans_duration = geo_sub.get("transit_duration_min")
         if trans_duration is None:
             trans_duration = max(car_duration + 5.0, car_duration * 1.35 + 4.0)
         try:
@@ -368,7 +371,9 @@ class TelegramBotClient:
 
         sm_name = data.get("supermarket_name") or geo_sub.get("nearest_supermarket_name")
         if sm_name:
-            sm_walk = data.get("supermarket_walk_min") or geo_sub.get("nearest_supermarket_walk_min")
+            sm_walk = data.get("supermarket_walk_min")
+            if sm_walk is None:
+                sm_walk = geo_sub.get("nearest_supermarket_walk_min")
             walk_str = f" ({sm_walk:.0f} мин пешком)" if sm_walk is not None else ""
             lines.append(f"🛒 <b>Супермаркет:</b> {html.escape(str(sm_name))}{walk_str}")
 
@@ -380,7 +385,14 @@ class TelegramBotClient:
         if hazards and hazards not in ("None", "Not Evaluated"):
             lines.append(f"⚠️ <b>Предупреждение:</b> {html.escape(str(hazards))}")
         elif parks:
-            lines.append(f"🌿 <b>Экология:</b> Чистая зона ({parks} парков рядом)")
+            p_n = int(parks)
+            if p_n % 10 == 1 and p_n % 100 != 11:
+                p_word = "парк"
+            elif 2 <= (p_n % 10) <= 4 and not (12 <= (p_n % 100) <= 14):
+                p_word = "парка"
+            else:
+                p_word = "парков"
+            lines.append(f"🌿 <b>Экология:</b> Чистая зона ({p_n} {p_word} рядом)")
 
         renovation = data.get("renovation_grade") or ai_sub.get("renovation_grade")
         pets = data.get("pet_policy") or ai_sub.get("pet_policy")
@@ -447,18 +459,21 @@ class TelegramBotClient:
             listing.get("url") if isinstance(listing, dict) else ""
         ) or ""
 
-        keyboard: List[List[Dict[str, Any]]] = [
-            # Row 1: Inspect link & Favorite callback
-            [
-                {"text": "🔗 Осмотреть", "url": url},
-                {"text": "❤️ В избранное", "callback_data": f"fav:{lid}"},
-            ],
-            # Row 2: Pass/Archive callback & Direct seller outreach URL
-            [
-                {"text": "👎 Пропустить", "callback_data": f"pass:{lid}"},
-                {"text": "💬 Написать продавцу на сайте", "url": url},
-            ],
+        has_valid_url = isinstance(url, str) and url.strip().startswith(("http://", "https://"))
+        clean_url = url.strip() if has_valid_url else ""
+
+        row1: List[Dict[str, Any]] = []
+        if has_valid_url:
+            row1.append({"text": "🔗 Осмотреть", "url": clean_url})
+        row1.append({"text": "❤️ В избранное", "callback_data": f"fav:{lid}"})
+
+        row2: List[Dict[str, Any]] = [
+            {"text": "👎 Пропустить", "callback_data": f"pass:{lid}"},
         ]
+        if has_valid_url:
+            row2.append({"text": "💬 Написать продавцу на сайте", "url": clean_url})
+
+        keyboard: List[List[Dict[str, Any]]] = [row1, row2]
 
         # Row 3: Optional MiniApp button (no standalone copy button!)
         if self.webapp_url:
