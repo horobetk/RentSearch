@@ -19,10 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -50,6 +47,16 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: "src/telegram/webapp"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for artifact index propagation
+        run: sleep 5
 
       - name: Deploy to GitHub Pages
         id: deployment
