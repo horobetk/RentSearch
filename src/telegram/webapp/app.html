@@ -1144,13 +1144,22 @@
   }
 
   function classifyTextFlags(item) {
-    const txt = `${item.title || ""} ${item.description || ""} ${item.ai_summary || ""} ${item.lease_terms || ""}`.toLowerCase();
+    const titleLow = String(item.title || "").toLowerCase();
+    const urlLow = String(item.url || "").toLowerCase();
+    const txt = `${titleLow} ${item.description || ""} ${item.ai_summary || ""} ${item.lease_terms || ""}`.toLowerCase();
     const negOccupied = /\b(?:non\s+locat|libero\s+da\s+inquilin)/.test(txt);
     const isOccupied = !negOccupied && /\b(?:locat[oia]|a\s+reddito|con\s+inquilin[oi]|affittat[oia]|occupat[oia]|messo\s+a\s+reddito)\b/.test(txt);
     const isNuda = /\b(?:nuda\s+propriet[aà]|usufrutt[oi]|usufruttuari[oa])\b/.test(txt);
     const isAuction = /\b(?:ast[ae]|asta\s+giudiziaria|in\s+asta|tribunale|lotto\s+unico|offerta\s+minima|esecuzione\s+immobiliare)\b/.test(txt);
     const isNeedsRenov = /\b(?:da\s+ristrutturare|ristrutturare|da\s+riammodernare|da\s+sistemare|da\s+riattare|grezzo)\b/.test(txt);
     const isTurnkey = !isNeedsRenov && /\b(?:nuova\s+costruzione|appena\s+ristrutturat[oa]|completamente\s+ristrutturat[oa]|chiavi\s+in\s+mano|pari\s+al\s+nuovo)\b/.test(txt);
+    const hasExistingHouseTitle = /\b(?:con\s+(?:rustic[oi]|cas[ae]|casal[ei]|abitazione|vill[ae]|villett[ae])|porzione\s+di\s+(?:casa|rustico)|casa\s+(?:indipendente|singola|di\s+testa|a\s+schiera)|vill[ae]\s+(?:singol|a\s+schiera|bifamiliare)|rustic[oi]\s+[aà]|lotto\s+con\s+rustico)\b/.test(titleLow);
+    const isBareLand = (
+      /\bcostruisci\s+la\s+tua\b/.test(titleLow)
+      || (/\b(?:terreno|ter\.?\s*(?:residenziale|edificabile|agricol[oa])|lotto\s+edificabile|area\s+edificabile|tettoi[ae]|capannone|działka)\b/.test(titleLow) && !hasExistingHouseTitle)
+      || (urlLow.includes("/terreni-e-rustici/") && !/\b(?:rustic[oi]|casal[ei]|casa|villett[ae]|villa|porzione|terratetto|abitazione|rudere)\b/.test(titleLow))
+      || /\b(?:building\s+plot|agricultural\s+plot|land\s+plot|storage\s+shed|located\s+in\s+romania)\b/.test(txt)
+    );
     const subtypes = [];
     if (/(casa\s+indipendente|villa\s+singola|casa\s+singola|villetta\s+indipendente)/.test(txt)) subtypes.push("casa_indipendente");
     if (/\b(rustico|casale|colonica|cascina)\b/.test(txt)) subtypes.push("rustico");
@@ -1158,7 +1167,7 @@
     if (/(terratetto|terra-tetto|terra\s+tetto|villetta\s+a\s+schiera|a\s+schiera|cielo-terra|cielo\s+terra)/.test(txt)) subtypes.push("terratetto");
     const hasHouseKw = subtypes.length > 0 || /\b(villa|villetta|dom|segment)\b/.test(txt);
     const isAptOnly = !hasHouseKw && /\b(appartamento|bilocale|trilocale|quadrilocale|monolocale|attico|mansarda|loft|mieszkanie|kawalerka)\b/.test(txt);
-    return { isOccupied, isNuda, isAuction, isNeedsRenov, isTurnkey, subtypes, isAptOnly };
+    return { isOccupied, isNuda, isAuction, isNeedsRenov, isTurnkey, isBareLand, subtypes, isAptOnly };
   }
 
   function matchesMyFilter(item) {
@@ -1184,6 +1193,7 @@
     if (f.property_type && f.property_type !== "all" && prop !== f.property_type) return false;
 
     const flags = classifyTextFlags(item);
+    if (flags.isBareLand) return false;
     if ((f.property_type === "house" || (Array.isArray(f.property_subtypes) && f.property_subtypes.length > 0))) {
       if (flags.isAptOnly) return false;
       if (Array.isArray(f.property_subtypes) && f.property_subtypes.length > 0 && flags.subtypes.length > 0) {

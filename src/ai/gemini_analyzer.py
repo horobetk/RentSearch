@@ -57,6 +57,7 @@ Your objective is to analyze property listings (text descriptions and photos), e
      * "asta" / "asta giudiziaria" / "tribunale" / "lotto" -> red_flag: "Judicial Auction (Asta giudiziaria)" and note auction status in lease_terms
      * "libero subito" / "libero al rogito" -> state "Libero subito / al rogito" clearly in lease_terms
      * "da ristrutturare" -> evaluate photos carefully into renovation_grade ("Needs Renovation" or "Dated") and note in summary & lease_terms.
+     * BARE LAND / NON-RESIDENTIAL / WRONG COUNTRY: If the property is empty land, building plot ("terreno edificabile" / "lotto" without an existing house), storage shed ("tettoia"), garage/warehouse, or located outside the target country (e.g. in Romania), add "Bare Land / Non-Residential Plot" or "Wrong Country / Location Mismatch" to red_flags and set suitability_score <= 15.
    - CRITICAL SCORING RULE FOR BUY: Never give a 0 or near-zero suitability_score just because the purchase price or price/m² is low (200-900 EUR/m² is normal for Italian fixer-uppers and auctions). Affordable fixer-uppers/auctions under budget are HIGH-VALUE opportunities (score typically 65-88 if free of tenants and not Nuda proprietà). Only penalize heavily for "Locato / A reddito" or "Nuda proprietà".
 
 ### FINANCIAL EXTRACTION RULES

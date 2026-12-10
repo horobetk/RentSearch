@@ -74,12 +74,15 @@ HOUSE_SUBTYPE_PATTERNS: Dict[str, tuple[str, ...]] = {
 }
 
 
-def classify_listing_flags(title: str = "", description: str = "") -> Dict[str, Any]:
+def classify_listing_flags(title: str = "", description: str = "", url: str = "") -> Dict[str, Any]:
     """
     Classifies Italian/Polish property listing text into investment, occupancy,
-    renovation, auction, and house-subtype boolean flags for zero-token pre-filtering.
+    renovation, auction, bare-land, and foreign-mismatch flags for zero-token pre-filtering.
     """
-    text = f"{title or ''} {description or ''}".lower()
+    title_low = re.sub(r"\s+", " ", (title or "").lower()).strip()
+    desc_low = re.sub(r"\s+", " ", (description or "").lower()).strip()
+    url_low = (url or "").lower()
+    text = f"{title_low} {desc_low}".strip()
 
     negated_occupied = bool(re.search(r"\b(?:non\s+locat|libero\s+da\s+inquilin)", text))
     is_occupied = (
@@ -128,16 +131,50 @@ def classify_listing_flags(title: str = "", description: str = "") -> Dict[str, 
     has_general_house_kw = bool(matched_subtypes) or bool(
         re.search(r"\b(?:villa|villetta|casa\s+singola|dom|segment|bliźniak)\b", text)
     )
-    is_bare_land = (
-        bool(
-            re.search(
-                r"\b(?:terreno\s+(?:agricolo|edificabile|residenziale)|lotto\s+edificabile|area\s+edificabile|terra\s+agricola|ter\.\s*residenziale)\b",
-                text,
-            )
+    has_existing_house_in_title = bool(
+        re.search(
+            r"\b(?:con\s+(?:rustic[oi]|cas[ae]|casal[ei]|abitazione|vill[ae]|villett[ae]|fabbricat[oi])|"
+            r"porzione\s+di\s+(?:casa|rustico|bifamiliare)|casa\s+(?:indipendente|singola|di\s+testa|a\s+schiera)|"
+            r"vill[ae]\s+(?:singol|a\s+schiera|bifamiliare)|rustic[oi]\s+[aà]|lotto\s+con\s+rustico)\b",
+            title_low,
         )
+    )
+    is_build_plot_slogan = bool(re.search(r"\bcostruisci\s+la\s+tua\b", title_low))
+    has_plot_title = bool(
+        re.search(
+            r"(?:\bterreno\b|\bter\.?\s*(?:residenziale|edificabile|agricol[oa])|"
+            r"\blotto\s+(?:edificabile|residenziale|agricolo)\b|\barea\s+(?:edificabile|residenziale|agricola)\b|"
+            r"\bterra\s+agricola\b|\bappezzamento\b|\btettoi[ae]\b|\bcapannone\b|\bmagazzino\b|\bgarage\b|"
+            r"\bdziałka\b|\bgrunt\b)",
+            title_low,
+        )
+    )
+    has_rustici_url_without_house = (
+        "/terreni-e-rustici/" in url_low
         and not re.search(
-            r"\b(?:rustico|casale|casa|porzione|villetta|villa|abitazione|immobile\s+in\s+asta|terratetto)\b",
-            text,
+            r"\b(?:rustic[oi]|casal[ei]|casa|villett[ae]|villa|porzione|colonica|cascina|terratetto|bifamiliare|abitazione|rudere)\b",
+            title_low,
+        )
+    )
+    is_bare_land = (
+        is_build_plot_slogan
+        or (has_plot_title and not has_existing_house_in_title)
+        or has_rustici_url_without_house
+        or (
+            bool(
+                re.search(
+                    r"\b(?:terreno\s+(?:agricolo|edificabile|residenziale)|lotto\s+edificabile|area\s+edificabile|terra\s+agricola)\b",
+                    desc_low,
+                )
+            )
+            and not has_existing_house_in_title
+            and not re.search(r"\b(?:rustic[oi]|casal[ei]|casa|villett[ae]|villa|porzione|abitazione|terratetto)\b", title_low)
+        )
+    )
+    is_foreign_mismatch = bool(
+        re.search(
+            r"\bin\s+(?:romania|albania|bulgaria|moldavia|ucraina|croazia|grecia|spagna|francia|germania)\b",
+            title_low,
         )
     )
     is_apartment_only = (not has_general_house_kw) and bool(
@@ -156,6 +193,7 @@ def classify_listing_flags(title: str = "", description: str = "") -> Dict[str, 
         "is_explicitly_free": is_explicitly_free,
         "house_subtypes": matched_subtypes,
         "is_bare_land": is_bare_land,
+        "is_foreign_mismatch": is_foreign_mismatch,
         "is_apartment_only": is_apartment_only,
     }
 
@@ -287,6 +325,7 @@ class UserPreferences(BaseModel):
             lon_val = listing.get("longitude")
             title_val = listing.get("title") or ""
             desc_val = listing.get("description") or ""
+            url_val = listing.get("url") or ""
             # Fallback defaults for legacy dictionary test payloads
             if deal_val is None:
                 deal_val = "rent"
@@ -305,6 +344,7 @@ class UserPreferences(BaseModel):
             lon_val = getattr(listing, "longitude", None)
             title_val = getattr(listing, "title", "") or ""
             desc_val = getattr(listing, "description", "") or ""
+            url_val = getattr(listing, "url", "") or ""
 
         # 1. Deal type check
         if self.deal_type and self.deal_type.lower() != "all":
@@ -312,13 +352,11 @@ class UserPreferences(BaseModel):
                 return False
 
         # 2. Property type & house subtypes check
-        flags = classify_listing_flags(str(title_val), str(desc_val))
+        flags = classify_listing_flags(str(title_val), str(desc_val), str(url_val))
+        if flags["is_bare_land"] or flags["is_foreign_mismatch"]:
+            return False
         if self.property_type and self.property_type.lower() != "all":
             if not prop_val or str(prop_val).lower() != self.property_type.lower():
-                return False
-
-        if (self.property_type or "").lower() in ("house", "apartment") or self.property_subtypes:
-            if flags["is_bare_land"]:
                 return False
 
         if self.property_type == "house" or self.property_subtypes:
@@ -418,13 +456,27 @@ class UserPreferences(BaseModel):
         """
         title_val = listing.get("title", "") if isinstance(listing, dict) else getattr(listing, "title", "")
         desc_val = listing.get("description", "") if isinstance(listing, dict) else getattr(listing, "description", "")
-        flags = classify_listing_flags(str(title_val or ""), str(desc_val or ""))
+        url_val = listing.get("url", "") if isinstance(listing, dict) else getattr(listing, "url", "")
+        flags = classify_listing_flags(str(title_val or ""), str(desc_val or ""), str(url_val or ""))
+        if flags["is_bare_land"] or flags["is_foreign_mismatch"]:
+            return False
 
         if ai_ctx is None:
             cond_mode = (self.condition_filter or "any").strip().lower()
             if cond_mode == "needs_renovation" and flags["is_turnkey_new"]:
                 return False
             return True
+
+        summary_low = str(getattr(ai_ctx, "summary", "") or "").lower()
+        red_flags_val = getattr(ai_ctx, "red_flags", None) or []
+        ai_verdict = f"{summary_low} {' '.join(str(x) for x in red_flags_val).lower()}"
+        if re.search(
+            r"\b(?:building\s+plot|agricultural\s+plot|land\s+plot|bare\s+land|empty\s+plot|"
+            r"storage\s+shed|open\s+shed|residential\s+subdivision|located\s+in\s+romania|"
+            r"wrong\s+country|location\s+mismatch|non-residential\s+plot)\b",
+            ai_verdict,
+        ):
+            return False
 
         # 1. Pet policy
         if self.pets_required:

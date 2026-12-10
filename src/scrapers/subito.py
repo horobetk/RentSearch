@@ -38,6 +38,81 @@ _SORTED_VENETO_COORDS = sorted(
 )
 
 
+def _is_non_residential_or_land(title: str, body: str, url: str, clean_prop: str) -> bool:
+    """
+    Return True when a Subito listing is bare land, an empty building plot,
+    a shed/garage/commercial unit, or located in a foreign country outside Italy.
+    """
+    t = re.sub(r"\s+", " ", str(title or "").lower()).strip()
+    b = re.sub(r"\s+", " ", str(body or "").lower()).strip()
+    u = str(url or "").lower()
+
+    # 1. Foreign-country ads mistakenly posted under Veneto
+    if re.search(
+        r"\bin\s+(?:romania|albania|bulgaria|moldavia|ucraina|croazia|grecia|spagna|francia|germania)\b",
+        t,
+    ):
+        return True
+
+    # 2. Explicit existing-house companion phrase in title (e.g. "terreno con rustico", "lotto con casa")
+    has_existing_building_phrase = bool(
+        re.search(
+            r"\b(?:con\s+(?:rustic[oi]|cas[ae]|casal[ei]|abitazione|vill[ae]|villett[ae]|fabbricat[oi]|annesso)|"
+            r"porzione\s+di\s+(?:casa|rustico|bifamiliare)|casa\s+(?:indipendente|singola|di\s+testa|a\s+schiera)|"
+            r"vill[ae]\s+(?:singol|a\s+schiera|bifamiliare|ottocentesca)|rustic[oi]\s+[aà]|lotto\s+con\s+rustico)\b",
+            t,
+        )
+    )
+
+    if clean_prop == "house":
+        # 2a. Explicit plot-to-build titles ("costruisci la tua...", "terreno...", "ter. residenziale...", "lotto edificabile", "area edificabile")
+        if re.search(r"\bcostruisci\s+la\s+tua\b", t):
+            return True
+        if re.search(
+            r"(?:\bterreno\b|\bter\.?\s*(?:residenziale|edificabile|agricol[oa])|"
+            r"\blotto\s+(?:edificabile|residenziale|agricolo)\b|\barea\s+(?:edificabile|residenziale|agricola)\b|"
+            r"\bterra\s+agricola\b|\bappezzamento\b|\bvigneto\b|\bbosco\b)",
+            t,
+        ) and not has_existing_building_phrase:
+            return True
+
+        # 2b. Non-residential structures in title (sheds, warehouses, garages, shops, offices)
+        if re.search(
+            r"\b(?:tettoi[ae]|capannone|magazzino|deposito|garage|box\s+auto|posto\s+auto|"
+            r"negozio|ufficio|locale\s+commerciale)\b",
+            t,
+        ) and not has_existing_building_phrase:
+            return True
+
+        # 2c. Anything from /terreni-e-rustici/ MUST prove an existing residential structure in the TITLE
+        if "/terreni-e-rustici/" in u:
+            has_title_structure = bool(
+                re.search(
+                    r"\b(?:rustic[oi]|casal[ei]|casa|villett[ae]|villa|porzione|colonica|cascina|"
+                    r"terratetto|bifamiliare|abitazione|fabbricat[oi]|rudere)\b",
+                    t,
+                )
+            )
+            if not has_title_structure:
+                return True
+
+        # 2d. Fallback body check when title is generic
+        if (
+            re.search(
+                r"\b(?:terreno\s+(?:agricolo|edificabile|residenziale)|lotto\s+edificabile|area\s+edificabile)\b",
+                b,
+            )
+            and not has_existing_building_phrase
+            and not re.search(
+                r"\b(?:rustic[oi]|casal[ei]|casa|villett[ae]|villa|porzione|abitazione|terratetto)\b",
+                t,
+            )
+        ):
+            return True
+
+    return False
+
+
 class SubitoScraper(BaseScraper):
     """Live web scraper for Subito.it Venezia & Mestre rentals and property sales."""
 
@@ -216,14 +291,7 @@ class SubitoScraper(BaseScraper):
                     continue
 
                 body_text = str(item.get("body") or "").strip()
-                txt_check = f"{title} {body_text}".lower()
-                if clean_prop == "house" and re.search(
-                    r"\b(?:terreno\s+(?:agricolo|edificabile|residenziale)|lotto\s+edificabile|area\s+edificabile|terra\s+agricola|ter\.\s*residenziale|diritti)\b",
-                    txt_check,
-                ) and not re.search(
-                    r"\b(?:rustico|casale|casa|porzione|villetta|villa|abitazione|immobile\s+in\s+asta|terratetto)\b",
-                    txt_check,
-                ):
+                if _is_non_residential_or_land(title, body_text, url, clean_prop):
                     continue
 
                 size_feat = features.get("/size", {})
@@ -364,6 +432,8 @@ class SubitoScraper(BaseScraper):
                 price_eur = float(price_match.group(1).replace(".", ""))
 
                 card_text = card.get_text()
+                if _is_non_residential_or_land(title, card_text, url, clean_prop):
+                    continue
                 area = 50.0
                 area_match = re.search(r"(\d+)\s*m[²q]", card_text)
                 if area_match:

@@ -15,12 +15,12 @@ from unittest.mock import patch
 
 import main as rentsearch_main
 from src.ai.mock_analyzer import MockAIAnalyzer
-from src.config.user_preferences import PreferencesManager, UserPreferences
+from src.config.user_preferences import PreferencesManager, UserPreferences, classify_listing_flags
 from src.enrichment.geo_enricher import GeoEnricher
 from src.enrichment.overpass_client import OverpassClient
 from src.export.sheets_client import SheetsClient
-from src.models.listing import RentalListing, detect_scam_warnings
-from src.scrapers.subito import SubitoScraper
+from src.models.listing import MultimodalAnalysis, RentalListing, detect_scam_warnings
+from src.scrapers.subito import SubitoScraper, _is_non_residential_or_land
 
 
 class TestVenetoAndAIFixes(unittest.TestCase):
@@ -275,6 +275,109 @@ class TestVenetoAndAIFixes(unittest.TestCase):
                     res = rentsearch_main.run_pipeline(args)
                     self.assertEqual(res["status"], "skipped_not_due")
                     self.assertEqual(res["raw_count"], 0)
+
+    def test_bare_land_sheds_and_wrong_country_strictly_rejected(self) -> None:
+        """All bare-land plots, sheds, and wrong-country listings must be dropped while real houses/rustici pass."""
+        tatiana = UserPreferences(
+            chat_id="507162013",
+            city="treviso_mestre",
+            country="italy",
+            currency="EUR",
+            deal_type="buy",
+            property_type="house",
+            max_price=100000.0,
+            negotiation_buffer_pct=10.0,
+            property_subtypes=["casa_indipendente", "rustico", "porzione", "terratetto"],
+            condition_filter="needs_renovation",
+            free_only=True,
+            exclude_occupied=True,
+            exclude_nuda_proprieta=True,
+            include_auctions=True,
+        )
+        bad_cases = [
+            ("TERRENO A VENEZIA", "Terreno agricolo ideale per progetto", "https://www.subito.it/terreni-e-rustici/terreno-a-venezia-1.htm"),
+            ("TESSERA - CA'NOGHERA TETTOIA SU LOTTO DI 1100 MQ.", "Open storage shed on plot", "https://www.subito.it/terreni-e-rustici/tessera-2.htm"),
+            ("Rif.4976| area edificabile venezia", "Possibilità di costruire villa singola", "https://www.subito.it/terreni-e-rustici/area-3.htm"),
+            ("Terreno edificabile di mq. 750 ca.", "Ideale per villa o bifamiliare", "https://www.subito.it/terreni-e-rustici/terreno-4.htm"),
+            ("Lotto edificabile in bella zona", "Adatto per casa indipendente", "https://www.subito.it/terreni-e-rustici/lotto-5.htm"),
+            ("Terreno a Quinto di Treviso (TV) - Santa Cristina", "Progetto approvato villa", "https://www.subito.it/terreni-e-rustici/terreno-6.htm"),
+            ("Costruisci la tua casa indipendente nel verde", "Lotto con progetto", "https://www.subito.it/terreni-e-rustici/costruisci-7.htm"),
+            ("CASA DI GRANDE TERRENO EDIFICABILE IN ROMANIA", "Casa situata in Romania", "https://www.subito.it/terreni-e-rustici/romania-8.htm"),
+            ("TER. RESIDENZIALE A TREVISO", "Terreno residenziale", "https://www.subito.it/terreni-e-rustici/ter-9.htm"),
+            ("TER. RESIDENZIALE A PREGANZIOL", "Lottizzazione residenziale", "https://www.subito.it/terreni-e-rustici/ter-10.htm"),
+        ]
+        for title, desc, url in bad_cases:
+            self.assertTrue(_is_non_residential_or_land(title, desc, url, "house"), msg=f"Scraper failed to reject: {title}")
+            item = {
+                "id": "t_bad",
+                "country": "Italy",
+                "city": "Treviso",
+                "title": title,
+                "description": desc,
+                "url": url,
+                "price_eur": 70000.0,
+                "currency": "EUR",
+                "area_sqm": 600.0,
+                "deal_type": "buy",
+                "property_type": "house",
+                "latitude": 45.65,
+                "longitude": 12.24,
+            }
+            self.assertFalse(tatiana.matches_pre_filter(item, strict=True), msg=f"Pre-filter failed to reject: {title}")
+
+        good_cases = [
+            ("Porzione di rustico storico immerso nel verde", "Da ristrutturare, libero subito", "https://www.subito.it/terreni-e-rustici/porzione-1.htm"),
+            ("RUSTICO A MOGLIANO VENETO", "Rustico indipendente da ristrutturare", "https://www.subito.it/terreni-e-rustici/rustico-2.htm"),
+            ("Lotto con rustico", "Rustico su due livelli da ristrutturare", "https://www.subito.it/terreni-e-rustici/lotto-con-rustico-3.htm"),
+            ("RUSTICO A PREGANZIOL", "Storico rustico da sistemare", "https://www.subito.it/terreni-e-rustici/rustico-4.htm"),
+            ("Casa di testa da ristrutturare in campagna", "Porzione indipendente libera al rogito", "https://www.subito.it/ville-singole-e-a-schiera/casa-5.htm"),
+        ]
+        for title, desc, url in good_cases:
+            self.assertFalse(_is_non_residential_or_land(title, desc, url, "house"), msg=f"Scraper falsely rejected: {title}")
+            item = {
+                "id": "t_good",
+                "country": "Italy",
+                "city": "Treviso",
+                "title": title,
+                "description": desc,
+                "url": url,
+                "price_eur": 95000.0,
+                "currency": "EUR",
+                "area_sqm": 130.0,
+                "deal_type": "buy",
+                "property_type": "house",
+                "latitude": 45.65,
+                "longitude": 12.24,
+            }
+            self.assertTrue(tatiana.matches_pre_filter(item, strict=True), msg=f"Pre-filter falsely rejected: {title}")
+
+        # Post-AI safety net catches misleading AI summary about building plot / shed
+        fake_listing = RentalListing(
+            id="ai_plot_test",
+            source="subito",
+            country="Italy",
+            city="Treviso",
+            title="Occasione unica in zona verde",
+            url="https://www.subito.it/ville-singole-e-a-schiera/123.htm",
+            price_eur=70000.0,
+            area_sqm=500.0,
+            rooms=2,
+            latitude=45.65,
+            longitude=12.24,
+            deal_type="buy",
+            property_type="house",
+        )
+        ai_plot = MultimodalAnalysis(
+            base_rent=70000.0,
+            true_total_monthly_cost=70000.0,
+            renovation_grade="Needs Renovation",
+            pet_policy="Unknown",
+            lease_terms="Vendita",
+            red_flags=["Bare Land / Non-Residential Plot"],
+            suitability_score=15,
+            summary="This property is an empty building plot with no habitable structure.",
+        )
+        self.assertFalse(tatiana.matches_post_ai_filter(fake_listing, ai_plot))
 
 
 if __name__ == "__main__":

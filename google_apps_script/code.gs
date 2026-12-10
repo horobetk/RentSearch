@@ -71,6 +71,9 @@ function doPost(e) {
     if (action === "cleanup_sample_rows" || action === "cleanup_prod_data") {
       return handleCleanupSampleRows(payload);
     }
+    if (action === "wipe_all_listings") {
+      return handleWipeAllListings(payload);
+    }
 
     // 1. Pull action via POST
     if (action === "get_users" || action === "pull_users") {
@@ -1678,6 +1681,52 @@ function handleCleanupSampleRows(payload) {
       }
     });
     return jsonResponse({ status: "ok", removed: removed });
+  });
+}
+
+function handleWipeAllListings(payload) {
+  const cfg = getBotConfig();
+  const caller = String((payload && (payload.admin_chat_id || payload.chat_id)) || "").trim();
+  if (caller !== cfg.adminId) {
+    return jsonResponse({ status: "error", error: "Forbidden: admin only" });
+  }
+  return withScriptLock(function () {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const clearTabs = ["Poland (Warszawa)", "Italy (Venezia)", "Listings Metadata", "User Decisions"];
+    const clearedTabs = [];
+    let removedRows = 0;
+
+    clearTabs.forEach(tabName => {
+      const sheet = ss.getSheetByName(tabName);
+      if (!sheet || sheet.getLastRow() <= 1) return;
+      const count = sheet.getLastRow() - 1;
+      sheet.deleteRows(2, count);
+      removedRows += count;
+      clearedTabs.push(tabName);
+    });
+
+    const testUserIds = {
+      "555444333": true, "999888777": true, "12345": true, "100": true,
+      "999888": true, "111222": true, "poly_updater": true, "spammer": true,
+      "user_c14": true, "555001": true, "555002": true, "777888": true
+    };
+    ["Users & Access", "User Preferences"].forEach(tabName => {
+      const sheet = ss.getSheetByName(tabName);
+      if (!sheet || sheet.getLastRow() <= 1) return;
+      const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+      const seen = {};
+      for (let i = vals.length - 1; i >= 0; i--) {
+        const uid = String(vals[i][0] || "").replace(/^'+/, "").trim();
+        if (!uid || testUserIds[uid] || seen[uid]) {
+          sheet.deleteRow(i + 2);
+          removedRows++;
+        } else {
+          seen[uid] = true;
+        }
+      }
+    });
+
+    return jsonResponse({ status: "ok", cleared_tabs: clearedTabs, removed_rows: removedRows });
   });
 }
 
