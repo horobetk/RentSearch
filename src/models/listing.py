@@ -517,7 +517,9 @@ def detect_scam_warnings(listing: Any) -> List[str]:
                     )
                 )
                 min_buy_sqm = 80.0 if is_fixer_or_auction else 250.0
-                if sqm < min_buy_sqm:
+                # On Italian rural/rustico listings, portals often store total plot/land m² (>500 m²) in area_sqm
+                is_large_plot = area >= 500.0
+                if sqm < min_buy_sqm and not is_large_plot:
                     warnings.append(f"Аномально низкая цена продажи ({sqm:.0f} EUR/m²) — проверьте юридический статус")
 
     return warnings

@@ -1580,7 +1580,20 @@ function handleCleanupSampleRows(payload) {
   }
   return withScriptLock(function () {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const testUserIds = { "555444333": true, "999888777": true };
+    const testUserIds = {
+      "555444333": true,
+      "999888777": true,
+      "12345": true,
+      "100": true,
+      "999888": true,
+      "111222": true,
+      "poly_updater": true,
+      "spammer": true,
+      "user_c14": true,
+      "555001": true,
+      "555002": true,
+      "777888": true
+    };
     const purgeCities = Array.isArray(payload && payload.purge_cities)
       ? payload.purge_cities.map(c => String(c || "").trim().toLowerCase()).filter(Boolean)
       : ["cavarzere", "annone veneto", "mira", "scorze", "scorzè"];

@@ -407,7 +407,20 @@ def format_summary_table(stats: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-_SYNTHETIC_TEST_USER_IDS = {"555444333", "999888777"}
+_SYNTHETIC_TEST_USER_IDS = {
+    "555444333",
+    "999888777",
+    "12345",
+    "100",
+    "999888",
+    "111222",
+    "poly_updater",
+    "spammer",
+    "user_c14",
+    "555001",
+    "555002",
+    "777888",
+}
 
 
 def _is_specific_profile(pref: UserPreferences) -> bool:
