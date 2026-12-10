@@ -831,15 +831,22 @@ function setUserStatusInSheet(targetId, newStatus) {
   return true;
 }
 
-function triggerGitHubWorkflow(city, cfg) {
+function triggerGitHubWorkflow(city, cfg, extraInputs) {
   if (!cfg.githubRepo || !cfg.githubToken) {
     return {
       ok: false,
-      reason: "Для кнопки «Искать сейчас» добавьте GITHUB_TOKEN в Apps Script → Project Settings → Script Properties (автопоиск каждые 2 часа уже работает автоматически)."
+      reason: "Для автозапуска добавьте GITHUB_TOKEN в Apps Script → Project Settings → Script Properties."
     };
   }
   try {
+    const opts = extraInputs || {};
     const url = "https://api.github.com/repos/" + cfg.githubRepo + "/actions/workflows/scheduled-scan.yml/dispatches";
+    const dispatchInputs = {
+      city: String(city || "all"),
+      limit: String(opts.limit || "25")
+    };
+    if (opts.target_chat_id) dispatchInputs.target_chat_id = String(opts.target_chat_id);
+    if (opts.trigger_source) dispatchInputs.trigger_source = String(opts.trigger_source);
     const resp = UrlFetchApp.fetch(url, {
       method: "post",
       contentType: "application/json",
@@ -848,7 +855,7 @@ function triggerGitHubWorkflow(city, cfg) {
         Accept: "application/vnd.github+json",
         "User-Agent": "RentSearch-GAS"
       },
-      payload: JSON.stringify({ ref: "main", inputs: { city: String(city || "all"), limit: "10" } }),
+      payload: JSON.stringify({ ref: "main", inputs: dispatchInputs }),
       muteHttpExceptions: true
     });
     const code = resp.getResponseCode();
@@ -986,8 +993,16 @@ function handleTelegramWebhookUpdate(update) {
       try {
         const prefs = JSON.parse(msg.web_app_data.data);
         prefs.chat_id = chatId;
-        savePreferencesRecord(prefs);
-        tgApiCall(cfg.token, "sendMessage", { chat_id: chatId, text: "✅ <b>Настройки и полигон карты сохранены в Google Sheets!</b>", parse_mode: "HTML" });
+        const saved = savePreferencesRecord(prefs);
+        const scanRes = triggerGitHubWorkflow(saved.city || "all", cfg, {
+          target_chat_id: chatId,
+          trigger_source: "filter_saved",
+          limit: "25"
+        });
+        const scanNote = scanRes && scanRes.ok
+          ? "\n🔍 Автопоиск сразу запущен — новые варианты придут через 2–3 минуты!"
+          : "";
+        tgApiCall(cfg.token, "sendMessage", { chat_id: chatId, text: "✅ <b>Настройки и полигон карты сохранены в Google Sheets!</b>" + scanNote, parse_mode: "HTML" });
       } catch (err) {
         tgApiCall(cfg.token, "sendMessage", { chat_id: chatId, text: "⚠️ Ошибка сохранения: " + err.toString() });
       }
@@ -1379,7 +1394,49 @@ function savePreferencesRecord(prefs) {
 
 function handleSavePreferences(payload) {
   const saved = savePreferencesRecord(payload);
-  return jsonResponse({ status: "ok", preferences: saved });
+  let scanTriggered = false;
+  let scanMsg = "";
+  try {
+    const hasFilter = Boolean(
+      (saved.city && String(saved.city).toLowerCase() !== "all") ||
+      saved.max_price != null ||
+      (Array.isArray(saved.boundary_polygon) && saved.boundary_polygon.length >= 3)
+    );
+    if (payload.auto_scan !== false && hasFilter) {
+      const cfg = getBotConfig();
+      const cid = String(saved.chat_id || "").trim();
+      const isAdmin = cid && cid === cfg.adminId;
+      const uState = cid ? checkOrRegisterUserInSheet(cid, "", cfg) : { status: "pending" };
+      if (isAdmin || uState.status === "active") {
+        const props = PropertiesService.getScriptProperties();
+        const key = "LAST_SAVE_SCAN_TS_" + cid;
+        const lastTs = Number(props.getProperty(key) || "0");
+        const nowTs = Date.now();
+        if (!lastTs || (nowTs - lastTs) >= 45000) {
+          const scanRes = triggerGitHubWorkflow(saved.city || "all", cfg, {
+            target_chat_id: cid,
+            trigger_source: "filter_saved",
+            limit: "25"
+          });
+          if (scanRes && scanRes.ok) {
+            props.setProperty(key, String(nowTs));
+            scanTriggered = true;
+            scanMsg = "Автопоиск запущен";
+          } else if (scanRes && scanRes.reason) {
+            scanMsg = scanRes.reason;
+          }
+        }
+      }
+    }
+  } catch (err) {
+    scanMsg = err.toString();
+  }
+  return jsonResponse({
+    status: "ok",
+    preferences: saved,
+    scan_triggered: scanTriggered,
+    scan_message: scanMsg
+  });
 }
 
 function getPreferencesResponse(chatId) {

@@ -194,6 +194,18 @@ def parse_args(args: Optional[Sequence[str]] = None) -> argparse.Namespace:
 
     # Deduplication and Historical Filtering Controls
     parser.add_argument(
+        "--scheduled",
+        action="store_true",
+        default=False,
+        help="Enforce per-user schedule_interval_hours cadence and skip users not yet due.",
+    )
+    parser.add_argument(
+        "--target-chat-id",
+        type=str,
+        default=None,
+        help="Optional user chat_id to run immediately (e.g. triggered on filter save).",
+    )
+    parser.add_argument(
         "--reset-seen",
         action="store_true",
         default=False,
@@ -787,6 +799,59 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                 active_prefs.property_type,
             )
 
+        target_cid = str(getattr(args, "target_chat_id", None) or "").strip()
+        if target_cid:
+            matched_users = [p for p in active_user_prefs if str(p.chat_id).strip() == target_cid]
+            if matched_users:
+                active_user_prefs = matched_users
+                active_prefs = matched_users[0]
+                logger.info(
+                    "Focused scan on target_chat_id=%s (city=%s, deal=%s, prop=%s, interval=%sh).",
+                    target_cid,
+                    active_prefs.city,
+                    active_prefs.deal_type,
+                    active_prefs.property_type,
+                    active_prefs.schedule_interval_hours,
+                )
+        elif getattr(args, "scheduled", False):
+            now_utc = datetime.now(timezone.utc)
+            due_users = [u_p for u_p in active_user_prefs if u_p.is_due_for_scheduled_scan(now_utc)]
+            if not due_users:
+                logger.info(
+                    "No users are due for a scheduled scan right now (respecting per-user schedule_interval_hours). Exiting cleanly."
+                )
+                try:
+                    listing_db.close()
+                except Exception:
+                    pass
+                return {
+                    "status": "skipped_not_due",
+                    "mode": mode_label,
+                    "city": city,
+                    "elapsed_seconds": time.time() - start_time,
+                    "raw_count": 0,
+                    "duplicates_skipped": 0,
+                    "new_count": 0,
+                    "geo_enriched": 0,
+                    "ai_analyzed": 0,
+                    "ai_mode": "Skipped (Not Due)",
+                    "exported_count": 0,
+                    "csv_path": str(output_csv),
+                    "json_path": str(output_json),
+                    "sheets_status": "Skipped",
+                    "sheets_synced": 0,
+                    "telegram_status": "Skipped",
+                    "telegram_dispatched": 0,
+                    "seen_file": str(seen_file),
+                    "db_path": str(db_path),
+                }
+            active_user_prefs = due_users
+            active_prefs = active_user_prefs[0]
+            logger.info(
+                "%d user profile(s) are due for scheduled scan this hour.",
+                len(active_user_prefs),
+            )
+
     scrape_deal_type = active_prefs.deal_type if active_prefs else "rent"
     scrape_property_type = active_prefs.property_type if active_prefs else "apartment"
 
@@ -947,6 +1012,15 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
     # 3. Deduplication Stage
     ignore_hist = bool(getattr(args, "force", False))
+    if not ignore_hist and getattr(args, "target_chat_id", None) and active_prefs is not None:
+        if not active_prefs.last_scan_at or (
+            active_prefs.updated_at and active_prefs.updated_at > active_prefs.last_scan_at
+        ):
+            ignore_hist = True
+            logger.info(
+                "Filter was just updated for user %s; bypassing historical seen cache to deliver matching results immediately.",
+                active_prefs.chat_id,
+            )
     new_listings: List[RentalListing] = deduplicator.filter_new(
         raw_listings,
         auto_mark=False,
@@ -1197,7 +1271,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             tg_webapp_url = getattr(args, "webapp_url", None) or settings.telegram.webapp_url
             if tg_webapp_url:
                 tg_webapp_url = tg_webapp_url.strip().rstrip("/")
-            if len(active_user_prefs) > 1:
+            if len(active_user_prefs) >= 1:
                 total_dispatched = 0
                 for u_p in active_user_prefs:
                     user_items = [
@@ -1222,7 +1296,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                     total_dispatched += int(u_res.get("dispatched", 0) or 0)
                 tg_dispatched = total_dispatched
                 tg_status = "success"
-                logger.info("Multi-user Telegram dispatch completed: %d total cards sent across %d users.", tg_dispatched, len(active_user_prefs))
+                logger.info("User-scoped Telegram dispatch completed: %d total cards sent across %d users.", tg_dispatched, len(active_user_prefs))
             else:
                 bot_client = TelegramBotClient(
                     bot_token=settings.telegram.bot_token,
@@ -1241,6 +1315,16 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     # 10. Optional Telegram Serverless (tgcloud) Ingest Push
     if not args.dry_run and new_count > 0:
         push_listings_to_tgcloud(enriched_listings)
+
+    # 11. Stamp per-user last_scan_at so scheduled hourly runs respect each user's interval
+    if not args.dry_run and not getattr(args, "sample", False) and active_user_prefs:
+        scan_stamp = datetime.now(timezone.utc).isoformat()
+        for u_p in active_user_prefs:
+            try:
+                u_p.last_scan_at = scan_stamp
+                prefs_mgr.save_user_preferences(u_p)
+            except Exception as exc:
+                logger.debug("Failed updating last_scan_at for %s: %s", u_p.chat_id, exc)
 
     elapsed = time.time() - start_time
 

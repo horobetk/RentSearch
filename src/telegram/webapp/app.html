@@ -720,11 +720,11 @@
       <div style="font-size:34px;margin-bottom:8px;">🎉</div>
       <h2 style="font-size:18px;font-weight:800;margin-bottom:8px;" id="feed-empty-title">Новые карточки закончились</h2>
       <p style="font-size:13px;color:var(--muted);line-height:1.45;margin-bottom:16px;" id="feed-empty-desc">
-        Автопоиск проверяет новые объявления каждые 2 часа. Вы можете подождать очередное обновление или запустить поиск прямо сейчас.
+        Автопоиск работает автоматически по вашему расписанию (1ч / 2ч / 4ч / сутки) и сразу запускается при сохранении фильтра.
       </p>
       <div style="display:flex;flex-direction:column;gap:8px;">
         <button class="btn-primary" style="width:100%;padding:12px;" onclick="triggerBackgroundScan('feed-scan-status')">🔍 Искать сейчас</button>
-        <button class="btn-secondary" style="width:100%;padding:11px;" onclick="waitForAutoSearch()">⏳ Подождать автопоиск (каждые 2ч)</button>
+        <button class="btn-secondary" style="width:100%;padding:11px;" onclick="waitForAutoSearch()">⏳ Подождать автопоиск по расписанию</button>
         <button class="btn-secondary hidden" id="btn-clear-filter-empty" style="width:100%;padding:10px;" onclick="setFeedFilter('all', document.querySelector('#panel-feed .chip'))">🔄 Сбросить фильтр</button>
         <button class="btn-secondary hidden" id="btn-reset-feed" style="width:100%;padding:10px;" onclick="resetFeedPosition()">🔄 Посмотреть пролистанные заново</button>
         <button class="btn-secondary" style="width:100%;padding:10px;" onclick="switchTab('wishlist')">❤️ Открыть избранное</button>
@@ -2067,13 +2067,19 @@
     payload.updated_at = new Date().toISOString();
     payload.saved_filters = savedFilters;
     payload.active_preset_id = activePresetId;
+    if (payload.auto_scan === undefined) {
+      payload.auto_scan = toastMessage !== "🔄 Фильтры сброшены";
+    }
     setLocalPrefs(payload);
     renderSavedFilters();
     renderMapListings();
     if (activeFeedFilter === "my_filter") applyFeedFilter();
     showToast(toastMessage || "✅ Настройки сохранены!");
     try {
-      await API.savePreferences(payload);
+      const res = await API.savePreferences(payload);
+      if (res && res.scan_triggered) {
+        showToast("✅ Фильтр сохранён и автопоиск запущен! Варианты появятся через 2–3 мин.");
+      }
     } catch (e) {
       showToast("⚠️ Сохранено локально, ошибка облака: " + e.message);
     }

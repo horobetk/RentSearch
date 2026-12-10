@@ -7,11 +7,15 @@ and strict corridor profile selection in main.py.
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
 
 import main as rentsearch_main
 from src.ai.mock_analyzer import MockAIAnalyzer
-from src.config.user_preferences import UserPreferences
+from src.config.user_preferences import PreferencesManager, UserPreferences
 from src.enrichment.geo_enricher import GeoEnricher
 from src.enrichment.overpass_client import OverpassClient
 from src.export.sheets_client import SheetsClient
@@ -218,6 +222,59 @@ class TestVenetoAndAIFixes(unittest.TestCase):
         )
         selected = rentsearch_main._select_matching_prefs("Italy", "EUR", [admin_blank, tatiana], "treviso_mestre")
         self.assertEqual([p.chat_id for p in selected], ["507162013"])
+
+    def test_per_user_scheduled_cadence_and_last_scan_persistence(self) -> None:
+        """is_due_for_scheduled_scan honors 0 (manual), 1h, 2h, 4h, 24h and update_from_webapp_payload preserves last_scan_at."""
+        now = datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc)
+        # 0h = manual only -> never due
+        p_manual = UserPreferences(chat_id="1", schedule_interval_hours=0, last_scan_at=None)
+        self.assertFalse(p_manual.is_due_for_scheduled_scan(now))
+
+        # Never scanned -> due
+        p_new = UserPreferences(chat_id="2", schedule_interval_hours=4, last_scan_at=None)
+        self.assertTrue(p_new.is_due_for_scheduled_scan(now))
+
+        # Scanned 1h50m ago with 2h interval -> not due; 1h56m ago (within 5m cron jitter) -> due
+        p_2h_wait = UserPreferences(chat_id="3", schedule_interval_hours=2, last_scan_at=(now - timedelta(minutes=110)).isoformat())
+        self.assertFalse(p_2h_wait.is_due_for_scheduled_scan(now))
+        p_2h_due = UserPreferences(chat_id="4", schedule_interval_hours=2, last_scan_at=(now - timedelta(minutes=116)).isoformat())
+        self.assertTrue(p_2h_due.is_due_for_scheduled_scan(now))
+
+        # Scanned 10h ago with 24h interval -> not due; 24h ago -> due
+        p_24_wait = UserPreferences(chat_id="5", schedule_interval_hours=24, last_scan_at=(now - timedelta(hours=10)).isoformat())
+        self.assertFalse(p_24_wait.is_due_for_scheduled_scan(now))
+        p_24_due = UserPreferences(chat_id="6", schedule_interval_hours=24, last_scan_at=(now - timedelta(hours=24)).isoformat())
+        self.assertTrue(p_24_due.is_due_for_scheduled_scan(now))
+
+        # Cloud payload pull without last_scan_at must NOT wipe existing last_scan_at
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            mgr = PreferencesManager(storage_path=Path(td) / "prefs.json")
+            u = UserPreferences(chat_id="507162013", city="treviso_mestre", last_scan_at=now.isoformat())
+            mgr.save_user_preferences(u)
+            updated = mgr.update_from_webapp_payload("507162013", {"city": "treviso_mestre", "max_price": 100000})
+            self.assertEqual(updated.last_scan_at, now.isoformat())
+
+    def test_scheduled_flag_skips_when_no_user_is_due(self) -> None:
+        """main --scheduled skips scrapers cleanly when all users were recently scanned."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            td_path = Path(td)
+            mgr = PreferencesManager(storage_path=td_path / "user_preferences.json")
+            recent = datetime.now(timezone.utc).isoformat()
+            mgr.save_user_preferences(
+                UserPreferences(chat_id="507162013", city="treviso_mestre", schedule_interval_hours=4, last_scan_at=recent)
+            )
+            with patch.object(rentsearch_main.SheetsClient, "pull_all_preferences", return_value=[]):
+                with patch.object(rentsearch_main.SheetsClient, "pull_preferences", return_value=None):
+                    args = rentsearch_main.parse_args([
+                        "--live",
+                        "--scheduled",
+                        "--no-telegram",
+                        "--no-sync-sheets",
+                        "--data-dir", str(td_path),
+                    ])
+                    res = rentsearch_main.run_pipeline(args)
+                    self.assertEqual(res["status"], "skipped_not_due")
+                    self.assertEqual(res["raw_count"], 0)
 
 
 if __name__ == "__main__":

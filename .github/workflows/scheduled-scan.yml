@@ -2,7 +2,7 @@ name: Scheduled RentSearch Live Scan (24/7 Hybrid Worker)
 
 on:
   schedule:
-    - cron: "0 */2 * * *"
+    - cron: "0 * * * *"
   workflow_dispatch:
     inputs:
       city:
@@ -12,7 +12,15 @@ on:
       limit:
         description: "Max listings per portal"
         required: false
-        default: "10"
+        default: "25"
+      target_chat_id:
+        description: "Optional user chat_id when triggered by filter save"
+        required: false
+        default: ""
+      trigger_source:
+        description: "Trigger source (schedule, filter_saved, manual)"
+        required: false
+        default: "manual"
       mock_ai:
         description: "Use deterministic mock AI instead of Gemini API"
         type: boolean
@@ -70,11 +78,18 @@ jobs:
           MOCK_AI: ${{ inputs.mock_ai && 'true' || 'false' }}
         run: |
           mkdir -p data logs
+          EXTRA_ARGS=""
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --scheduled"
+          fi
+          if [ -n "${{ inputs.target_chat_id }}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS --target-chat-id ${{ inputs.target_chat_id }}"
+          fi
           python main.py --live \
             --city "${{ inputs.city || 'all' }}" \
-            --limit "${{ inputs.limit || '10' }}" \
+            --limit "${{ inputs.limit || '25' }}" \
             --telegram \
-            --sync-sheets
+            --sync-sheets $EXTRA_ARGS
 
       - name: Save RentSearch SQLite DB & dedup cache
         if: always()

@@ -458,6 +458,32 @@ class UserPreferences(BaseModel):
 
         return True
 
+    def is_due_for_scheduled_scan(self, now_utc: Optional[datetime] = None) -> bool:
+        """
+        Return True if this user's schedule_interval_hours cadence makes them due
+        for an automated scan right now (includes a 5-minute cron jitter grace window).
+        """
+        interval_h = int(self.schedule_interval_hours or 0)
+        if interval_h <= 0:
+            return False
+        if not self.last_scan_at:
+            return True
+        try:
+            raw = str(self.last_scan_at).strip()
+            if raw.endswith("Z"):
+                raw = raw[:-1] + "+00:00"
+            last_dt = datetime.fromisoformat(raw)
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            return True
+        now = now_utc or datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        elapsed_sec = (now - last_dt).total_seconds()
+        required_sec = max(0, interval_h * 3600 - 300)
+        return elapsed_sec >= required_sec
+
 
 class PreferencesManager:
     """Manages reading and writing user preferences to data/user_preferences.json."""
@@ -606,6 +632,8 @@ class PreferencesManager:
                 prefs.active_preset_id = str(data["active_preset_id"]) if data["active_preset_id"] else None
             if "updated_at" in data and data["updated_at"] is not None:
                 prefs.updated_at = str(data["updated_at"])
+            if "last_scan_at" in data and data["last_scan_at"] is not None:
+                prefs.last_scan_at = str(data["last_scan_at"])
             if "boundary_polygon" in data:
                 poly = data["boundary_polygon"]
                 if isinstance(poly, list) and len(poly) >= 3:
