@@ -464,6 +464,68 @@ class TestCloudFiltersAndAIFallback(unittest.TestCase):
             self.assertTrue(p2.exclude_nuda_proprieta)
             self.assertEqual(p2.condition_filter, "needs_renovation")
 
+    def test_daily_quota_fast_fail_model_cascade_and_exhausted_skip(self) -> None:
+        from src.ai.rate_limiter import RateLimiter, is_daily_quota_error
+
+        rl = RateLimiter(min_interval_sec=0.0, max_retries=4, base_backoff_sec=5.0)
+        daily_exc = RuntimeError(
+            "429 RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel-FreeTier free_tier_requests limit: 20"
+        )
+        self.assertTrue(is_daily_quota_error(daily_exc))
+        self.assertFalse(rl._is_retryable_error(daily_exc))
+
+        calls: list[str] = []
+
+        class CascadeFakeClient:
+            def __init__(self, api_key: str):
+                self.models = self
+
+            def generate_content(self, model, contents, config):
+                calls.append(model)
+                if model == "gemini-3.5-flash":
+                    raise daily_exc
+                return SimpleNamespace(
+                    parsed=MultimodalAnalysis(
+                        base_rent=90000.0,
+                        true_total_monthly_cost=90000.0,
+                        renovation_grade="Needs Renovation",
+                        pet_policy="Unknown",
+                        lease_terms="Libero",
+                        red_flags=[],
+                        suitability_score=80,
+                        summary="Cascade worked without sleeping.",
+                    )
+                )
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "AIzaSySingleKeyOnly1234", "GEMINI_API_KEYS": ""}, clear=False):
+            with patch("src.ai.gemini_client.genai.Client", side_effect=CascadeFakeClient):
+                client = GeminiClient(api_key="AIzaSySingleKeyOnly1234", rate_limiter=rl)
+                out1 = client.generate_structured(["hi"], MultimodalAnalysis)
+                out2 = client.generate_structured(["hi2"], MultimodalAnalysis)
+                self.assertEqual(out1.suitability_score, 80)
+                self.assertEqual(out2.suitability_score, 80)
+                # Second call skips exhausted gemini-3.5-flash immediately in 0ms
+                self.assertEqual(calls, ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-flash"])
+
+    def test_sheets_client_sync_chunks_batches_of_15(self) -> None:
+        items = [
+            _sample_listing(id=f"batch_{i}", country="Italy", city="Treviso", price_pln=None, price_eur=95000.0, deal_type="buy", property_type="house")
+            for i in range(35)
+        ]
+        client = SheetsClient(webhook_url="https://script.google.com/macros/s/AKfycbTest123456/exec")
+        chunk_sizes: list[int] = []
+
+        def fake_post(payload):
+            n = len(payload.get("items", []))
+            chunk_sizes.append(n)
+            return {"status": "success", "rows_added": n}
+
+        client._post_with_retries = MagicMock(side_effect=fake_post)
+        res = client.sync(items)
+        self.assertEqual(chunk_sizes, [15, 15, 5])
+        self.assertEqual(res["status"], "success")
+        self.assertEqual(res["total_synced"], 35)
+
 
 if __name__ == "__main__":
     unittest.main()

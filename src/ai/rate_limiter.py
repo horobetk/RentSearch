@@ -32,6 +32,21 @@ def _is_mock(func: Any) -> bool:
     return hasattr(func, "mock_calls") or getattr(type(func), "__module__", "").startswith("unittest.mock")
 
 
+def is_daily_quota_error(exc: Exception) -> bool:
+    """Returns True when the 429 error represents an exhausted daily RPD quota rather than a short RPM burst."""
+    exc_str = str(exc).lower()
+    return any(
+        tok in exc_str
+        for tok in (
+            "perday",
+            "per_day",
+            "requestsperday",
+            "generaterequestsperday",
+            "free_tier_requests",
+        )
+    )
+
+
 class RateLimiter:
     """
     Thread-safe dual-gated rate limiter for Gemini API free-tier operations.
@@ -185,7 +200,9 @@ class RateLimiter:
                 time.sleep(sleep_time)
 
     def _is_retryable_error(self, exc: Exception) -> bool:
-        """Determine if exception is a 429 (ResourceExhausted) or transient 5xx."""
+        """Determine if exception is a transient 429 RPM burst or transient 5xx (never sleeps on daily quota exhaustion)."""
+        if is_daily_quota_error(exc):
+            return False
         if errors is not None and isinstance(exc, getattr(errors, "APIError", ())):
             code = getattr(exc, "code", None)
             if code == 429 or code in (500, 502, 503, 504):

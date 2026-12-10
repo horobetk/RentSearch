@@ -27,7 +27,8 @@ CURRENCY_ITALY = "EUR"
 TAB_OTHER = "Other Listings"
 
 # Default Network Configuration
-DEFAULT_TIMEOUT_SEC = 15.0
+DEFAULT_TIMEOUT_SEC = 45.0
+DEFAULT_BATCH_SIZE = 15
 DEFAULT_MAX_RETRIES = 3
 DEFAULT_BACKOFF_FACTOR = 1.0
 RETRIABLE_STATUS_CODES = {429, 500, 502, 503, 504}
@@ -554,26 +555,31 @@ class SheetsClient:
         has_failure = False
 
         for tab_name, (currency, tab_listings) in partitions.items():
-            payload = self.format_payload(tab_name, currency, tab_listings)
+            tab_rows_added = 0
             try:
-                res = self._post_with_retries(payload)
-                rows_added = res.get("rows_added", len(tab_listings))
-                total_synced += rows_added
+                for start in range(0, len(tab_listings), DEFAULT_BATCH_SIZE):
+                    chunk = tab_listings[start : start + DEFAULT_BATCH_SIZE]
+                    payload = self.format_payload(tab_name, currency, chunk)
+                    res = self._post_with_retries(payload)
+                    tab_rows_added += int(res.get("rows_added", len(chunk)))
+                total_synced += tab_rows_added
                 partition_results[tab_name] = {
                     "status": "success",
-                    "rows_added": rows_added,
+                    "rows_added": tab_rows_added,
                     "currency": currency,
                 }
                 logger.info(
                     "Successfully synced %d listings to Google Sheets tab '%s'.",
-                    rows_added,
+                    tab_rows_added,
                     tab_name,
                 )
             except Exception as exc:
                 has_failure = True
+                total_synced += tab_rows_added
                 partition_results[tab_name] = {
                     "status": "error",
                     "error": str(exc),
+                    "rows_added": tab_rows_added,
                     "attempted_rows": len(tab_listings),
                 }
                 logger.error("Failed to sync tab '%s': %s", tab_name, exc)

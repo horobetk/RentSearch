@@ -15,7 +15,7 @@ import os
 import shutil
 import tempfile
 import threading
-from typing import Any, List, Optional, Type, TypeVar
+from typing import Any, List, Optional, Set, Tuple, Type, TypeVar
 
 import certifi
 import dotenv
@@ -29,7 +29,7 @@ except ImportError:
     errors = None  # type: ignore
     types = None  # type: ignore
 
-from src.ai.rate_limiter import RateLimiter, RateLimitExceededError
+from src.ai.rate_limiter import RateLimiter, RateLimitExceededError, is_daily_quota_error
 
 logger = logging.getLogger("rentsearch.ai.gemini_client")
 
@@ -100,6 +100,7 @@ class GeminiClient:
             self.api_key = self.api_keys[0]
         self._key_idx = 0
         self._key_lock = threading.RLock()
+        self._exhausted_pairs: Set[Tuple[str, str]] = set()
         self.rate_limiter = rate_limiter or RateLimiter()
 
         primary_model = model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
@@ -185,7 +186,12 @@ class GeminiClient:
 
             rotate_key = False
             has_backup_keys = len(self.api_keys) > 1 and (offset + 1 < num_keys)
+            with self._key_lock:
+                active_key = self.api_key
             for model_name in self.model_cascade:
+                with self._key_lock:
+                    if (active_key, model_name) in self._exhausted_pairs:
+                        continue
                 try:
                     with self._key_lock:
                         active_client = self._client
@@ -197,19 +203,7 @@ class GeminiClient:
                             config=config,
                         )
 
-                    if has_backup_keys and hasattr(self.rate_limiter, "wait"):
-                        # Pace RPM cleanly, but fail fast on 429 so backup keys rotate immediately instead of 75s sleep
-                        self.rate_limiter.wait()
-                        try:
-                            response = _call()
-                        except Exception as fast_exc:
-                            f_code = getattr(fast_exc, "code", None)
-                            f_str = str(fast_exc).lower()
-                            if f_code == 429 or "429" in f_str or "resource_exhausted" in f_str:
-                                raise fast_exc
-                            response = self.rate_limiter.execute_with_retry(_call)
-                    else:
-                        response = self.rate_limiter.execute_with_retry(_call)
+                    response = self.rate_limiter.execute_with_retry(_call)
 
                     if hasattr(response, "parsed") and response.parsed is not None:
                         if isinstance(response.parsed, response_schema):
@@ -235,9 +229,17 @@ class GeminiClient:
                         tok in exc_str for tok in ("404", "not found", "503", "unavailable", "high demand")
                     )
 
-                    if is_quota_err and has_backup_keys:
-                        rotate_key = True
-                        break
+                    if is_quota_err:
+                        if is_daily_quota_error(exc) or not has_backup_keys:
+                            with self._key_lock:
+                                self._exhausted_pairs.add((active_key, model_name))
+                        if has_backup_keys:
+                            rotate_key = True
+                            break
+                        logger.warning(
+                            f"Model '{model_name}' hit quota limit ({type(exc).__name__}). Cascading to next Gemini model..."
+                        )
+                        continue
 
                     if is_transient_or_missing:
                         logger.warning(
