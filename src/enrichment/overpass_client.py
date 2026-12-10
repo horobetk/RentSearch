@@ -699,7 +699,9 @@ out center 50;"""
         ]
 
         for s_lat, s_lon, name, s_dist, parks, schools, transit in sample_fixtures:
-            if haversine_distance(lat, lon, s_lat, s_lon) < 500.0:
+            if haversine_distance(lat, lon, s_lat, s_lon) < 350.0:
+                if "Cannaregio" in name and not (45.435 <= lat <= 45.452 and 12.315 <= lon <= 12.335):
+                    continue
                 w_dist, w_time = calculate_walking_metrics(s_dist)
                 return OverpassAmenitiesResult(
                     nearest_supermarket=SupermarketInfo(
@@ -717,14 +719,21 @@ out center 50;"""
                 )
 
         # Deterministic synthetic calculation for arbitrary off-sample coordinates
-        default_brand = "Biedronka" if country == "poland" else "Coop"
+        if country == "poland":
+            sm_label = "Biedronka (Nearby)"
+        elif lat >= 45.55:
+            sm_label = "Conad / Alì (Treviso)"
+        elif 45.420 <= lat <= 45.455 and 12.300 <= lon <= 12.365:
+            sm_label = "Coop (Venezia)"
+        else:
+            sm_label = "Conad / Interspar (Zona)"
         synth_straight = 300.0 + (abs(int(lat * 1000 + lon * 1000)) % 400)
         w_dist, w_time = calculate_walking_metrics(synth_straight)
         synth_transit = 120.0 + (abs(int(lat * 500)) % 250)
 
         return OverpassAmenitiesResult(
             nearest_supermarket=SupermarketInfo(
-                name=f"{default_brand} (Nearby)",
+                name=sm_label,
                 straight_distance_m=synth_straight,
                 walking_distance_m=w_dist,
                 walking_time_min=w_time,

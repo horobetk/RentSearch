@@ -395,6 +395,55 @@ def format_summary_table(stats: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+_SYNTHETIC_TEST_USER_IDS = {"555444333", "999888777"}
+
+
+def _is_specific_profile(pref: UserPreferences) -> bool:
+    """Return True if user profile specifies any real search constraint (not a blank all/all/all catch-all)."""
+    poly = getattr(pref, "boundary_polygon", None) or []
+    return bool(
+        (pref.city and pref.city.lower() != "all")
+        or (pref.deal_type and pref.deal_type.lower() != "all")
+        or (pref.property_type and pref.property_type.lower() != "all")
+        or pref.max_price is not None
+        or (len(poly) >= 3)
+    )
+
+
+def _select_matching_prefs(
+    listing_country: str,
+    listing_currency: str,
+    active_user_prefs: List[UserPreferences],
+    cli_city: str = "all",
+) -> List[UserPreferences]:
+    """
+    Pick the user preference profiles governing a listing so an unconfigured catch-all
+    profile ('all/all/all', no max_price, no polygon) never bypasses strict region filters.
+    """
+    if not active_user_prefs:
+        return []
+    is_italy = (
+        str(listing_country or "").strip().lower() in ("italy", "italia", "it")
+        or str(listing_currency or "").strip().upper() == "EUR"
+    )
+    specific_region: List[UserPreferences] = []
+    for u_p in active_user_prefs:
+        if not _is_specific_profile(u_p):
+            continue
+        u_city = (u_p.city or "all").strip().lower()
+        u_curr = (u_p.currency or "").strip().upper()
+        if is_italy:
+            if u_city in ("venezia", "treviso_mestre") or (u_city == "all" and u_curr == "EUR"):
+                specific_region.append(u_p)
+        else:
+            if u_city == "warsaw" or (u_city == "all" and u_curr != "EUR"):
+                specific_region.append(u_p)
+    if specific_region:
+        return specific_region
+    specific_any = [u_p for u_p in active_user_prefs if _is_specific_profile(u_p)]
+    return specific_any or list(active_user_prefs)
+
+
 def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     """
     Executes the end-to-end integration pipeline with the given parsed arguments.
@@ -706,7 +755,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         if sheets_reader is not None:
             for cloud_item in sheets_reader.pull_all_preferences():
                 u_cid = str(cloud_item.get("chat_id") or "").strip()
-                if u_cid:
+                if u_cid and u_cid not in _SYNTHETIC_TEST_USER_IDS:
                     u_obj = prefs_mgr.update_from_webapp_payload(u_cid, cloud_item)
                     active_user_prefs.append(u_obj)
             if not active_user_prefs and settings.telegram.chat_id:
@@ -716,7 +765,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                     active_user_prefs.append(u_obj)
         if not active_user_prefs:
             local_map = prefs_mgr.load_all()
-            onboarded_locals = [p for p in local_map.values() if p.is_onboarded]
+            onboarded_locals = [
+                p for p in local_map.values()
+                if p.is_onboarded and str(p.chat_id).strip() not in _SYNTHETIC_TEST_USER_IDS
+            ]
             if onboarded_locals:
                 active_user_prefs.extend(onboarded_locals)
             elif settings.telegram.chat_id:
@@ -758,9 +810,13 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     else:
         # Live scraping parameterized across active user search profiles (or primary defaults)
         scrape_jobs: List[tuple[str, str, str, Optional[float]]] = []
-        if active_user_prefs:
-            seen_jobs = set()
-            for u_p in active_user_prefs:
+        seen_jobs = set()
+        effective_user_prefs = [
+            u_p for u_p in active_user_prefs
+            if _is_specific_profile(u_p) or not any(_is_specific_profile(other) for other in active_user_prefs)
+        ] if active_user_prefs else []
+        if effective_user_prefs:
+            for u_p in effective_user_prefs:
                 u_city = (u_p.city or "all").lower()
                 eff_max = (
                     float(u_p.max_price) * (1.0 + max(0.0, float(u_p.negotiation_buffer_pct or 0.0)) / 100.0)
@@ -913,15 +969,16 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         else:
             logger.info("0 new listings to process. Downstream enrichment skipped.")
 
-    # 3.5 Strict Pre-Filter (BEFORE Geo & AI to save free quota; keeps items matching >=1 active user)
+    # 3.5 Strict Pre-Filter (BEFORE Geo & AI to save free quota; keeps items matching >=1 relevant profile)
     if active_user_prefs and new_count > 0:
         kept_pre: List[RentalListing] = []
         cli_city = getattr(args, "city", "all")
         for listing in new_listings:
             check_dict = listing.model_dump()
+            target_prefs = _select_matching_prefs(listing.country, listing.currency, active_user_prefs, cli_city)
             matched_any = False
-            for u_p in active_user_prefs:
-                if cli_city and cli_city.lower() != "all" and len(active_user_prefs) == 1:
+            for u_p in target_prefs:
+                if cli_city and cli_city.lower() != "all" and len(target_prefs) == 1 and (u_p.city or "").lower() not in ("treviso_mestre",):
                     orig_city = u_p.city
                     u_p.city = "all"
                     ok = u_p.matches_pre_filter(check_dict, strict=True)
@@ -979,9 +1036,11 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     if active_user_prefs and new_count > 0:
         kept_listings: List[RentalListing] = []
         kept_geo: List[Optional[GeoEnrichment]] = []
+        cli_city = getattr(args, "city", "all")
         for idx, listing in enumerate(new_listings):
             geo_ctx = geo_results[idx] if idx < len(geo_results) else None
-            if any(u_p.matches_post_geo_filter(geo_ctx) for u_p in active_user_prefs):
+            target_prefs = _select_matching_prefs(listing.country, listing.currency, active_user_prefs, cli_city)
+            if any(u_p.matches_post_geo_filter(geo_ctx) for u_p in target_prefs):
                 kept_listings.append(listing)
                 kept_geo.append(geo_ctx)
         dropped_geo = new_count - len(kept_listings)
@@ -1039,10 +1098,12 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         kept_l: List[RentalListing] = []
         kept_g: List[Optional[GeoEnrichment]] = []
         kept_a: List[Any] = []
+        cli_city = getattr(args, "city", "all")
         for idx, listing in enumerate(new_listings):
             g_ctx = geo_results[idx] if idx < len(geo_results) else None
             a_ctx = ai_results[idx] if idx < len(ai_results) else None
-            if any(u_p.matches_post_ai_filter(listing, a_ctx) for u_p in active_user_prefs):
+            target_prefs = _select_matching_prefs(listing.country, listing.currency, active_user_prefs, cli_city)
+            if any(u_p.matches_post_ai_filter(listing, a_ctx) for u_p in target_prefs):
                 kept_l.append(listing)
                 kept_g.append(g_ctx)
                 kept_a.append(a_ctx)

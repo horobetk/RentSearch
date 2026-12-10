@@ -68,7 +68,7 @@ function doPost(e) {
     if (action === "trigger_scan") {
       return handleTriggerScanAction(payload);
     }
-    if (action === "cleanup_sample_rows") {
+    if (action === "cleanup_sample_rows" || action === "cleanup_prod_data") {
       return handleCleanupSampleRows(payload);
     }
 
@@ -82,72 +82,74 @@ function doPost(e) {
       return handleUsersSync(payload);
     }
 
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    return withScriptLock(function () {
+      const ss = SpreadsheetApp.getActiveSpreadsheet();
 
-    // Support single item or batch array of items
-    const rawItems = payload.items || [payload];
-    if (!Array.isArray(rawItems) || rawItems.length === 0) {
-      return jsonResponse({ status: "success", rows_added: 0, message: "No items to synchronize" });
-    }
-
-    // Group items by target sheet tab
-    const defaultTab = payload.sheet_tab || null;
-    const tabGroups = {};
-
-    rawItems.forEach(item => {
-      const tabName = resolveTargetTab(item, defaultTab);
-      if (!tabGroups[tabName]) {
-        tabGroups[tabName] = [];
-      }
-      tabGroups[tabName].push(item);
-    });
-
-    let totalRowsProcessed = 0;
-    const updatedTabs = [];
-
-    // Process each tab group
-    for (const tabName in tabGroups) {
-      const items = tabGroups[tabName];
-      const currency = resolveCurrency(tabName, payload.currency);
-
-      let sheet = ss.getSheetByName(tabName);
-      if (!sheet) {
-        sheet = ss.insertSheet(tabName);
-        setupHeaders(sheet, tabName, currency);
-      } else if (sheet.getLastRow() === 0) {
-        setupHeaders(sheet, tabName, currency);
+      // Support single item or batch array of items
+      const rawItems = payload.items || [payload];
+      if (!Array.isArray(rawItems) || rawItems.length === 0) {
+        return jsonResponse({ status: "success", rows_added: 0, message: "No items to synchronize" });
       }
 
-      items.forEach(item => {
-        const rowData = buildRowData(item, currency);
-        const existingRowIdx = findRowById(sheet, item.id);
+      // Group items by target sheet tab
+      const defaultTab = payload.sheet_tab || null;
+      const tabGroups = {};
 
-        let targetRowIdx;
-        if (existingRowIdx > 0) {
-          // Idempotent upsert: overwrite existing row
-          sheet.getRange(existingRowIdx, 1, 1, rowData.length).setValues([rowData]);
-          targetRowIdx = existingRowIdx;
-        } else {
-          // Append new listing row
-          sheet.appendRow(rowData);
-          targetRowIdx = sheet.getLastRow();
+      rawItems.forEach(item => {
+        const tabName = resolveTargetTab(item, defaultTab);
+        if (!tabGroups[tabName]) {
+          tabGroups[tabName] = [];
         }
-
-        // Apply visual styling, badges, and number formats
-        styleRow(sheet, targetRowIdx, currency, item);
-        upsertListingMetadata(ss, item);
-        totalRowsProcessed++;
+        tabGroups[tabName].push(item);
       });
 
-      // Auto-resize columns and apply explicit column widths
-      finalizeSheetLayout(sheet);
-      updatedTabs.push(tabName);
-    }
+      let totalRowsProcessed = 0;
+      const updatedTabs = [];
 
-    return jsonResponse({
-      status: "success",
-      rows_added: totalRowsProcessed,
-      tabs_updated: updatedTabs
+      // Process each tab group
+      for (const tabName in tabGroups) {
+        const items = tabGroups[tabName];
+        const currency = resolveCurrency(tabName, payload.currency);
+
+        let sheet = ss.getSheetByName(tabName);
+        if (!sheet) {
+          sheet = ss.insertSheet(tabName);
+          setupHeaders(sheet, tabName, currency);
+        } else if (sheet.getLastRow() === 0) {
+          setupHeaders(sheet, tabName, currency);
+        }
+
+        items.forEach(item => {
+          const rowData = buildRowData(item, currency);
+          const existingRowIdx = findRowById(sheet, item.id);
+
+          let targetRowIdx;
+          if (existingRowIdx > 0) {
+            // Idempotent upsert: overwrite existing row
+            sheet.getRange(existingRowIdx, 1, 1, rowData.length).setValues([rowData]);
+            targetRowIdx = existingRowIdx;
+          } else {
+            // Append new listing row
+            sheet.appendRow(rowData);
+            targetRowIdx = sheet.getLastRow();
+          }
+
+          // Apply visual styling, badges, and number formats
+          styleRow(sheet, targetRowIdx, currency, item);
+          upsertListingMetadata(ss, item);
+          totalRowsProcessed++;
+        });
+
+        // Auto-resize columns and apply explicit column widths
+        finalizeSheetLayout(sheet);
+        updatedTabs.push(tabName);
+      }
+
+      return jsonResponse({
+        status: "success",
+        rows_added: totalRowsProcessed,
+        tabs_updated: updatedTabs
+      });
     });
 
   } catch (error) {
@@ -271,10 +273,10 @@ function findRowById(sheet, id) {
   if (lastRow <= 1) return -1;
 
   const idValues = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
-  const targetId = String(id).trim();
+  const targetId = String(id).replace(/^'+/, "").trim();
 
   for (let i = 0; i < idValues.length; i++) {
-    if (String(idValues[i][0]).trim() === targetId) {
+    if (String(idValues[i][0]).replace(/^'+/, "").trim() === targetId) {
       return i + 2; // 1-based row index in sheet
     }
   }
@@ -1321,10 +1323,23 @@ function collectListingsFromSheets(params, includeArchived) {
     }
     if (tabBucket.length) perTab.push(tabBucket);
   });
+  const seenListingIds = {};
   const maxLen = perTab.reduce((acc, arr) => Math.max(acc, arr.length), 0);
   for (let k = 0; k < maxLen; k++) {
     for (let t = 0; t < perTab.length; t++) {
-      if (k < perTab[t].length) listings.push(perTab[t][k]);
+      if (k < perTab[t].length) {
+        const cand = perTab[t][k];
+        const prevIdx = seenListingIds[cand.id];
+        if (prevIdx !== undefined) {
+          const prev = listings[prevIdx];
+          const candRank = (cand.suitability_score > 0 ? 2 : 0) + (cand.center_duration_min > 0 ? 1 : 0);
+          const prevRank = (prev.suitability_score > 0 ? 2 : 0) + (prev.center_duration_min > 0 ? 1 : 0);
+          if (candRank > prevRank) listings[prevIdx] = cand;
+        } else {
+          seenListingIds[cand.id] = listings.length;
+          listings.push(cand);
+        }
+      }
     }
   }
   return listings;
@@ -1508,23 +1523,87 @@ function handleCleanupSampleRows(payload) {
   }
   return withScriptLock(function () {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const targets = [
-      { name: "Poland (Warszawa)", col: 1 },
-      { name: "Italy (Venezia)", col: 1 },
-      { name: "Listings Metadata", col: 1 },
-      { name: "User Decisions", col: 2 }
-    ];
+    const testUserIds = { "555444333": true, "999888777": true };
+    const purgeCities = Array.isArray(payload && payload.purge_cities)
+      ? payload.purge_cities.map(c => String(c || "").trim().toLowerCase()).filter(Boolean)
+      : ["cavarzere", "annone veneto", "mira", "scorze", "scorzè"];
+    const dropBroken = Boolean(payload && payload.drop_broken);
     let removed = 0;
-    targets.forEach(t => {
+
+    // 1. Purge test users & duplicate rows in Users & Access, User Preferences, User Decisions
+    [
+      { name: "Users & Access", col: 1, dedupe: true },
+      { name: "User Preferences", col: 1, dedupe: true },
+      { name: "User Decisions", col: 1, dedupe: false }
+    ].forEach(cfgTab => {
+      const sheet = ss.getSheetByName(cfgTab.name);
+      if (!sheet || sheet.getLastRow() <= 1) return;
+      const lastRow = sheet.getLastRow();
+      const vals = sheet.getRange(2, cfgTab.col, lastRow - 1, 1).getValues();
+      const seenU = {};
+      for (let i = vals.length - 1; i >= 0; i--) {
+        const uid = String(vals[i][0] || "").replace(/^'+/, "").trim();
+        if (!uid || testUserIds[uid] || (cfgTab.dedupe && seenU[uid])) {
+          sheet.deleteRow(i + 2);
+          removed++;
+        } else {
+          seenU[uid] = true;
+        }
+      }
+    });
+
+    // 2. Purge sample/duplicate/broken/out-of-zone rows in listing tabs
+    ["Poland (Warszawa)", "Italy (Venezia)"].forEach(tabName => {
+      const sheet = ss.getSheetByName(tabName);
+      if (!sheet || sheet.getLastRow() <= 1) return;
+      const lastRow = sheet.getLastRow();
+      const numCols = Math.min(sheet.getLastColumn(), 24);
+      const rows = sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
+      const bestIdxById = {};
+      const rowScores = rows.map(r => {
+        const score = Number(r[21] || 0);
+        const comm = Number(r[10] || 0);
+        const reno = String(r[18] || "Unknown").trim().toLowerCase();
+        return (score > 0 ? 4 : 0) + (comm > 0 ? 2 : 0) + (reno !== "unknown" ? 1 : 0);
+      });
+      for (let i = 0; i < rows.length; i++) {
+        const id = String(rows[i][0] || "").replace(/^'+/, "").trim();
+        if (!id) continue;
+        if (bestIdxById[id] === undefined || rowScores[i] >= rowScores[bestIdxById[id]]) {
+          bestIdxById[id] = i;
+        }
+      }
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const id = String(rows[i][0] || "").replace(/^'+/, "").trim();
+        const cityLow = String(rows[i][2] || "").trim().toLowerCase();
+        const isSample = !id || /^(stress_|sample_|demo_)/i.test(id);
+        const isDup = bestIdxById[id] !== undefined && bestIdxById[id] !== i;
+        const isPurgedCity = purgeCities.some(pc => cityLow.includes(pc));
+        const isBroken = dropBroken && Number(rows[i][21] || 0) === 0 && Number(rows[i][10] || 0) === 0 && String(rows[i][18] || "Unknown").toLowerCase() === "unknown";
+        if (isSample || isDup || isPurgedCity || isBroken) {
+          sheet.deleteRow(i + 2);
+          removed++;
+        }
+      }
+    });
+
+    // 3. Deduplicate & purge sample/broken IDs in Listings Metadata & User Decisions (col 2)
+    [
+      { name: "Listings Metadata", col: 1, dedupe: true },
+      { name: "User Decisions", col: 2, dedupe: false }
+    ].forEach(t => {
       const sheet = ss.getSheetByName(t.name);
       if (!sheet || sheet.getLastRow() <= 1) return;
       const lastRow = sheet.getLastRow();
       const vals = sheet.getRange(2, t.col, lastRow - 1, 1).getValues();
+      const seenM = {};
       for (let i = vals.length - 1; i >= 0; i--) {
-        const id = String(vals[i][0] || "").trim();
-        if (!id || /^(stress_|sample_|demo_)/i.test(id)) {
+        const id = String(vals[i][0] || "").replace(/^'+/, "").trim();
+        if (!id || /^(stress_|sample_|demo_)/i.test(id) || (t.dedupe && seenM[id])) {
           sheet.deleteRow(i + 2);
           removed++;
+        } else {
+          seenM[id] = true;
         }
       }
     });

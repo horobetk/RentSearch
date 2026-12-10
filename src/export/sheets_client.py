@@ -6,6 +6,7 @@ resilient retry policies with exponential backoff, and offline degradation.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -15,7 +16,16 @@ from urllib.parse import urlparse
 
 import requests
 
-from src.models.listing import COUNTRY_SYNONYMS, EnrichedListing, RentalListing
+from src.models.listing import (
+    COUNTRY_SYNONYMS,
+    CostBreakdown,
+    EnrichedListing,
+    GeoEnrichment,
+    MultimodalAnalysis,
+    PetPolicy,
+    RentalListing,
+    RenovationGrade,
+)
 
 logger = logging.getLogger("rentsearch.export.sheets_client")
 
@@ -32,6 +42,124 @@ DEFAULT_BATCH_SIZE = 15
 DEFAULT_MAX_RETRIES = 3
 DEFAULT_BACKOFF_FACTOR = 1.0
 RETRIABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+
+
+def _reconstruct_enriched_listing(item: Dict[str, Any]) -> EnrichedListing:
+    """Reconstruct EnrichedListing from flat DB/export dicts without dropping Geo/AI metrics."""
+    data = dict(item)
+    if (not data.get("photos")) and data.get("photos_json"):
+        try:
+            parsed_photos = json.loads(str(data["photos_json"]))
+            if isinstance(parsed_photos, list):
+                data["photos"] = [str(p) for p in parsed_photos if p]
+        except Exception:
+            pass
+
+    if data.get("geo") is None:
+        c_dur = float(data.get("center_duration_min") or 0.0)
+        c_dist = float(data.get("center_dist_km") or 0.0)
+        sm_name = str(data.get("supermarket_name") or "").strip()
+        sm_walk = float(data.get("supermarket_walk_min") or 0.0)
+        parks_c = int(data.get("parks_count") or 0)
+        schools_c = int(data.get("schools_count") or 0)
+        transit_m = float(data.get("transit_dist_m") or 0.0)
+        transit_dur_raw = data.get("transit_duration_min") or data.get("commute_transit_minutes")
+        transit_dur = float(transit_dur_raw) if transit_dur_raw is not None and float(transit_dur_raw) > 0 else (
+            round(c_dur * 1.35 + 3.0, 1) if c_dur > 0 else None
+        )
+        raw_hazards = str(data.get("hazard_flags") or "").strip()
+        has_geo_data = (
+            c_dur > 0
+            or c_dist > 0
+            or (sm_name and sm_name.upper() != "N/A")
+            or sm_walk > 0
+            or parks_c > 0
+            or transit_m > 0
+        )
+        if has_geo_data:
+            hazards_list = (
+                [h.strip() for h in raw_hazards.split(";") if h.strip()]
+                if raw_hazards and raw_hazards not in ("None", "Clean Area", "Not Evaluated")
+                else []
+            )
+            data["geo"] = GeoEnrichment(
+                city_center_distance_km=max(0.0, c_dist),
+                city_center_duration_min=max(0.0, c_dur),
+                secondary_center_distance_km=float(data["sec_center_dist_km"]) if data.get("sec_center_dist_km") is not None else None,
+                secondary_center_duration_min=float(data["sec_center_duration_min"]) if data.get("sec_center_duration_min") is not None else None,
+                nearest_supermarket_name=sm_name or "Supermarket",
+                nearest_supermarket_distance_m=round(max(0.0, sm_walk) * 75.0, 1),
+                nearest_supermarket_walk_min=max(0.0, sm_walk),
+                parks_count_within_1km=max(0, parks_c),
+                schools_count_within_1km=max(0, schools_c),
+                transit_distance_m=max(0.0, transit_m),
+                transit_duration_min=transit_dur,
+                hazard_flags=hazards_list,
+                hazard_count=len(hazards_list),
+            )
+
+    if data.get("ai") is None:
+        raw_score = data.get("suitability_score") or data.get("ai_fit_score")
+        raw_rg = str(data.get("renovation_grade") or data.get("renovation_quality") or "").strip()
+        raw_summary = str(data.get("ai_summary") or "").strip()
+        raw_true_cost = data.get("true_monthly_cost") or data.get("total_real_price")
+        has_ai_data = (
+            (raw_score is not None and int(round(float(raw_score))) > 0)
+            or (raw_rg and raw_rg.lower() != "unknown")
+            or bool(raw_summary)
+            or (raw_true_cost is not None and float(raw_true_cost) > 0)
+        )
+        if has_ai_data:
+            rg_lookup = {g.value.lower(): g.value for g in RenovationGrade}
+            pp_lookup = {p.value.lower(): p.value for p in PetPolicy}
+            norm_rg = rg_lookup.get(raw_rg.lower(), RenovationGrade.GOOD.value)
+            norm_pp = pp_lookup.get(str(data.get("pet_policy") or "Unknown").strip().lower(), PetPolicy.UNKNOWN.value)
+            base_val = max(
+                0.0,
+                float(
+                    data.get("effective_price")
+                    or data.get("price_pln")
+                    or data.get("price_eur")
+                    or data.get("base_rent")
+                    or 0.0
+                ),
+            )
+            admin_val = max(0.0, float(data.get("admin_fee") or 0.0))
+            util_val = max(0.0, float(data.get("estimated_utilities") or 0.0))
+            true_val = max(0.0, float(raw_true_cost if raw_true_cost is not None else (base_val + admin_val + util_val)))
+            curr_val = str(
+                data.get("currency")
+                or ("EUR" if str(data.get("country") or "").strip().lower() in ("italy", "italia", "it") else "PLN")
+            )
+            rf_raw = data.get("red_flags")
+            if isinstance(rf_raw, list):
+                rf_list = [str(x).strip() for x in rf_raw if str(x).strip()]
+            elif isinstance(rf_raw, str) and rf_raw.strip() and rf_raw.strip().lower() != "none":
+                rf_list = [x.strip() for x in rf_raw.split(";") if x.strip()]
+            else:
+                rf_list = []
+            score_int = max(0, min(100, int(round(float(raw_score or 0)))))
+            data["ai"] = MultimodalAnalysis(
+                base_rent=base_val,
+                admin_fee=admin_val,
+                estimated_utilities=util_val,
+                true_total_monthly_cost=true_val,
+                renovation_grade=norm_rg,
+                pet_policy=norm_pp,
+                lease_terms=str(data.get("lease_terms") or "Standard terms"),
+                red_flags=rf_list,
+                suitability_score=score_int,
+                summary=raw_summary or f"{data.get('city', '')}: {norm_rg}, {true_val:.0f} {curr_val}.",
+                cost_breakdown=CostBreakdown(
+                    base_rent=base_val,
+                    admin_fee=admin_val,
+                    estimated_utilities=util_val,
+                    true_total_monthly_cost=true_val,
+                    currency=curr_val,
+                ),
+            )
+
+    return EnrichedListing(**data)
 
 
 class SheetsClient:
@@ -96,7 +224,7 @@ class SheetsClient:
                 listing = EnrichedListing(**item.model_dump())
             elif isinstance(item, dict):
                 try:
-                    listing = EnrichedListing(**item)
+                    listing = _reconstruct_enriched_listing(item)
                 except Exception:
                     continue
             else:
@@ -153,9 +281,11 @@ class SheetsClient:
             listing.ai.estimated_utilities if getattr(listing, "ai", None) else 0.0
         )
         row["utilities_estimate"] = row["estimated_utilities"]
-        row["commute_car_minutes"] = row.get("center_duration_min") or 0.0
+        car_min = float(row.get("center_duration_min") or 0.0)
+        est_transit = round(car_min * 1.35 + 3.0, 1) if car_min > 0 else 0.0
+        row["commute_car_minutes"] = car_min
         row["commute_transit_minutes"] = (
-            row.get("transit_duration_min") or row.get("sec_center_duration_min") or row.get("center_duration_min") or 0.0
+            row.get("transit_duration_min") or row.get("sec_center_duration_min") or est_transit
         )
         row["transit_duration_min"] = row.get("transit_duration_min") or row["commute_transit_minutes"]
         row["nearest_supermarket"] = row.get("supermarket_name") or "N/A"

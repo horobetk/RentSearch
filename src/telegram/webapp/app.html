@@ -1392,10 +1392,16 @@
     const totalCost = Number(item.true_monthly_cost || item.effective_price || item.price_pln || item.price_eur || 0);
     const base = Number(item.price_pln || item.price_eur || item.effective_price || 0);
     const admin = Number(item.admin_fee || 0);
-    const dealLabel = (item.deal_type || "rent") === "buy" ? "" : " / мес";
+    const isBuy = (item.deal_type || "rent").toLowerCase() === "buy";
+    const dealLabel = isBuy ? "" : " / мес";
 
     document.getElementById("price-total").textContent = `${totalCost.toLocaleString()} ${curr}${dealLabel}`;
-    document.getElementById("price-breakdown").textContent = `База: ${base.toLocaleString()} ${curr} • Чинш/сборы: ${admin.toLocaleString()} ${curr} • ${item.area_sqm || "—"} м²`;
+    if (isBuy) {
+      const extraFee = admin > 0 ? ` • Сборы: ${admin.toLocaleString()} ${curr}` : "";
+      document.getElementById("price-breakdown").textContent = `Цена объекта: ${base.toLocaleString()} ${curr}${extraFee} • ${item.area_sqm || "—"} м² • ${item.rooms || 1} комн.`;
+    } else {
+      document.getElementById("price-breakdown").textContent = `База: ${base.toLocaleString()} ${curr} • Чинш/сборы: ${admin.toLocaleString()} ${curr} • ${item.area_sqm || "—"} м²`;
+    }
 
     const sqmBadge = document.getElementById("badge-sqm");
     const sqmVal = item.price_per_sqm || ((item.area_sqm > 0 && base > 0) ? Math.round((base / item.area_sqm) * 10) / 10 : null);
@@ -1424,12 +1430,13 @@
       scamBanner.style.display = "none";
     }
 
-    document.getElementById("tag-renovation").textContent = item.renovation_grade ? `✨ ${item.renovation_grade}` : "Standard";
-    const smWalk = item.supermarket_walk_min != null ? Math.round(item.supermarket_walk_min) : 5;
-    document.getElementById("tag-supermarket").textContent = item.supermarket_name ? `🛒 ${item.supermarket_name} (${smWalk} мин)` : "🛒 Рядом";
-    const carM = item.center_duration_min != null ? Math.round(item.center_duration_min) : 18;
-    const transM = item.transit_duration_min != null ? Math.round(item.transit_duration_min) : Math.round(carM * 1.4 + 4);
-    document.getElementById("tag-commute").textContent = `🚗 ${carM} мин | 🚌 ${transM} мин`;
+    document.getElementById("tag-renovation").textContent = (item.renovation_grade && item.renovation_grade !== "Unknown") ? `✨ ${item.renovation_grade}` : "Standard";
+    const smWalk = Number(item.supermarket_walk_min || 0);
+    const hasSm = item.supermarket_name && item.supermarket_name !== "N/A" && smWalk > 0;
+    document.getElementById("tag-supermarket").textContent = hasSm ? `🛒 ${item.supermarket_name} (${Math.round(smWalk)} мин)` : "🛒 Данные обновляются";
+    const carM = item.center_duration_min != null ? Math.round(item.center_duration_min) : 0;
+    const transM = item.transit_duration_min != null ? Math.round(item.transit_duration_min) : (carM > 0 ? Math.round(carM * 1.35 + 3) : 0);
+    document.getElementById("tag-commute").textContent = carM > 0 ? `🚗 ${carM} мин | 🚌 ${transM} мин` : "🚗 — | 🚌 —";
     document.getElementById("tag-pets").textContent = `🐾 ${item.pet_policy || "Unknown"}`;
     const hazards = item.hazard_flags && item.hazard_flags !== "None" && item.hazard_flags !== "Not Evaluated" ? `⚠️ ${item.hazard_flags}` : `🌿 Парков: ${item.parks_count || 0}`;
     document.getElementById("tag-hazards").textContent = hazards;
@@ -1662,9 +1669,15 @@
     const totalCost = Number(item.true_monthly_cost || item.effective_price || item.price_pln || item.price_eur || 0);
     const base = Number(item.price_pln || item.price_eur || item.effective_price || 0);
     const admin = Number(item.admin_fee || 0);
-    const dealLabel = (item.deal_type || "rent") === "buy" ? "" : " / мес";
+    const isWishBuy = (item.deal_type || "rent").toLowerCase() === "buy";
+    const dealLabel = isWishBuy ? "" : " / мес";
     document.getElementById("wish-price-total").textContent = `${totalCost.toLocaleString()} ${curr}${dealLabel}`;
-    document.getElementById("wish-price-breakdown").textContent = `База: ${base.toLocaleString()} ${curr} • Чинш/сборы: ${admin.toLocaleString()} ${curr} • ${item.area_sqm || "—"} м²`;
+    if (isWishBuy) {
+      const extraFee = admin > 0 ? ` • Сборы: ${admin.toLocaleString()} ${curr}` : "";
+      document.getElementById("wish-price-breakdown").textContent = `Цена объекта: ${base.toLocaleString()} ${curr}${extraFee} • ${item.area_sqm || "—"} м² • ${item.rooms || 1} комн.`;
+    } else {
+      document.getElementById("wish-price-breakdown").textContent = `База: ${base.toLocaleString()} ${curr} • Чинш/сборы: ${admin.toLocaleString()} ${curr} • ${item.area_sqm || "—"} м²`;
+    }
 
     const sqmBadge = document.getElementById("wish-badge-sqm");
     const sqmVal = item.price_per_sqm || ((item.area_sqm > 0 && base > 0) ? Math.round((base / item.area_sqm) * 10) / 10 : null);
@@ -1684,12 +1697,13 @@
       scamBanner.style.display = "none";
     }
 
-    document.getElementById("wish-tag-renovation").textContent = item.renovation_grade ? `✨ ${item.renovation_grade}` : "Standard";
-    const smWalk = item.supermarket_walk_min != null ? Math.round(item.supermarket_walk_min) : 5;
-    document.getElementById("wish-tag-supermarket").textContent = item.supermarket_name ? `🛒 ${item.supermarket_name} (${smWalk} мин)` : "🛒 Рядом";
-    const carM = item.center_duration_min != null ? Math.round(item.center_duration_min) : 18;
-    const transM = item.transit_duration_min != null ? Math.round(item.transit_duration_min) : Math.round(carM * 1.4 + 4);
-    document.getElementById("wish-tag-commute").textContent = `🚗 ${carM} мин | 🚌 ${transM} мин`;
+    document.getElementById("wish-tag-renovation").textContent = (item.renovation_grade && item.renovation_grade !== "Unknown") ? `✨ ${item.renovation_grade}` : "Standard";
+    const smWalk = Number(item.supermarket_walk_min || 0);
+    const hasSm = item.supermarket_name && item.supermarket_name !== "N/A" && smWalk > 0;
+    document.getElementById("wish-tag-supermarket").textContent = hasSm ? `🛒 ${item.supermarket_name} (${Math.round(smWalk)} мин)` : "🛒 Данные обновляются";
+    const carM = item.center_duration_min != null ? Math.round(item.center_duration_min) : 0;
+    const transM = item.transit_duration_min != null ? Math.round(item.transit_duration_min) : (carM > 0 ? Math.round(carM * 1.35 + 3) : 0);
+    document.getElementById("wish-tag-commute").textContent = carM > 0 ? `🚗 ${carM} мин | 🚌 ${transM} мин` : "🚗 — | 🚌 —";
     document.getElementById("wish-tag-pets").textContent = `🐾 ${item.pet_policy || "Unknown"}`;
     const hazards = item.hazard_flags && item.hazard_flags !== "None" && item.hazard_flags !== "Not Evaluated" ? `⚠️ ${item.hazard_flags}` : `🌿 Парков: ${item.parks_count || 0}`;
     document.getElementById("wish-tag-hazards").textContent = hazards;
@@ -2247,9 +2261,19 @@
     } catch (_) {}
 
     try {
-      const listRes = await API.getListings({ limit: 120 });
+      const listRes = await API.getListings({ limit: 150 });
       if (Array.isArray(listRes.listings)) {
-        allListings = listRes.listings;
+        const dedupMap = new Map();
+        const rankRow = (x) => (Number(x.suitability_score || 0) > 0 ? 2 : 0) + (Number(x.center_duration_min || 0) > 0 ? 1 : 0);
+        listRes.listings.forEach((it) => {
+          const lid = getItemId(it);
+          if (!lid) return;
+          const existing = dedupMap.get(lid);
+          if (!existing || rankRow(it) > rankRow(existing)) {
+            dedupMap.set(lid, it);
+          }
+        });
+        allListings = Array.from(dedupMap.values());
       }
     } catch (_) {}
 

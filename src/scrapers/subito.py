@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 from bs4 import BeautifulSoup
 
@@ -22,6 +23,19 @@ from src.scrapers.immobiliare import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _norm_place(text: str) -> str:
+    s = unicodedata.normalize("NFKD", str(text or ""))
+    s = s.encode("ascii", "ignore").decode("ascii").lower()
+    return re.sub(r"\s+", " ", s.replace("'", " ").replace("-", " ")).strip()
+
+
+_SORTED_VENETO_COORDS = sorted(
+    [(_norm_place(k), v) for k, v in VENEZIA_MESTRE_COORDS.items()],
+    key=lambda kv: len(kv[0]),
+    reverse=True,
+)
 
 
 class SubitoScraper(BaseScraper):
@@ -84,13 +98,18 @@ class SubitoScraper(BaseScraper):
                 ("treviso/preganziol", "Preganziol"),
                 ("venezia/marcon", "Marcon"),
                 ("venezia/spinea", "Spinea"),
-                ("venezia", "Venezia"),
-                ("treviso", "Treviso"),
+                ("venezia/martellago", "Martellago"),
+                ("treviso/casier", "Casier"),
+                ("treviso/paese", "Paese"),
+                ("treviso/zero-branco", "Zero Branco"),
+                ("venezia/quarto-d-altino", "Quarto d'Altino"),
+                ("treviso/casale-sul-sile", "Casale sul Sile"),
+                ("treviso/silea", "Silea"),
             ]
             for loc_path, disp_city in corridor_towns:
                 queries.append((loc_path, disp_city, None))
             if clean_prop == "house" and clean_deal == "buy":
-                for loc_path, disp_city in corridor_towns[:5]:
+                for loc_path, disp_city in corridor_towns[:8]:
                     queries.append((loc_path, disp_city, "terreni-e-rustici"))
         else:
             queries.append(("venezia/venezia", "Venezia", None))
@@ -233,24 +252,29 @@ class SubitoScraper(BaseScraper):
                 lat = map_info.get("latitude")
                 lon = map_info.get("longitude")
 
-                town_val = str(geo.get("town", {}).get("value", "")).lower()
-                title_lower = title.lower()
+                town_val_raw = str(geo.get("town", {}).get("value", ""))
+                town_val = _norm_place(town_val_raw)
+                title_norm = _norm_place(title)
 
                 if lat and lon:
                     coords = (float(lat), float(lon))
-                elif "mestre" in town_val or "mestre" in title_lower:
-                    coords = MESTRE_DEFAULT_CENTER
-                elif "marghera" in town_val or "marghera" in title_lower:
-                    coords = VENEZIA_MESTRE_COORDS.get("marghera", MESTRE_DEFAULT_CENTER)
                 else:
                     matched = False
-                    for dist, d_coords in VENEZIA_MESTRE_COORDS.items():
-                        if dist in title_lower or dist in town_val:
+                    for dist_key, d_coords in _SORTED_VENETO_COORDS:
+                        if re.search(rf"\b{re.escape(dist_key)}\b", town_val) or re.search(
+                            rf"\b{re.escape(dist_key)}\b", title_norm
+                        ):
                             coords = d_coords
                             matched = True
                             break
                     if not matched:
-                        coords = VENEZIA_MESTRE_COORDS.get(default_city.lower(), VENEZIA_DEFAULT_CENTER)
+                        def_key = _norm_place(default_city)
+                        if def_key in VENEZIA_MESTRE_COORDS:
+                            coords = VENEZIA_MESTRE_COORDS[def_key]
+                        elif default_city != "Venezia" or (town_val and "venezia" not in town_val):
+                            coords = MESTRE_DEFAULT_CENTER
+                        else:
+                            coords = VENEZIA_DEFAULT_CENTER
 
                 # Images
                 photos: List[str] = []

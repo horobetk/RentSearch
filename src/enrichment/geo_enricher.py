@@ -311,11 +311,14 @@ class GeoEnricher:
         c_raw = (country or "").strip().lower()
         c_norm = COUNTRY_SYNONYMS.get(c_raw, c_raw)
         if c_norm == "italy":
-            if 45.42 <= lat <= 45.46 and 12.30 <= lon <= 12.37:
+            if 45.420 <= lat <= 45.455 and 12.300 <= lon <= 12.365:
                 name = "Coop (Venezia)"
                 dist_m = 260.0
+            elif lat >= 45.550:
+                name = "Conad / Alì (Treviso)"
+                dist_m = 280.0
             else:
-                name = "Conad (Mestre)"
+                name = "Conad / Interspar (Mestre)"
                 dist_m = 220.0
         else:
             name = "Biedronka (Warszawa)"

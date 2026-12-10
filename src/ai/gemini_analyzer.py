@@ -57,6 +57,7 @@ Your objective is to analyze property listings (text descriptions and photos), e
      * "asta" / "asta giudiziaria" / "tribunale" / "lotto" -> red_flag: "Judicial Auction (Asta giudiziaria)" and note auction status in lease_terms
      * "libero subito" / "libero al rogito" -> state "Libero subito / al rogito" clearly in lease_terms
      * "da ristrutturare" -> evaluate photos carefully into renovation_grade ("Needs Renovation" or "Dated") and note in summary & lease_terms.
+   - CRITICAL SCORING RULE FOR BUY: Never give a 0 or near-zero suitability_score just because the purchase price or price/m² is low (200-900 EUR/m² is normal for Italian fixer-uppers and auctions). Affordable fixer-uppers/auctions under budget are HIGH-VALUE opportunities (score typically 65-88 if free of tenants and not Nuda proprietà). Only penalize heavily for "Locato / A reddito" or "Nuda proprietà".
 
 ### FINANCIAL EXTRACTION RULES
 - base_rent: Landlord's base monthly rent.
@@ -228,8 +229,9 @@ def parse_gemini_analysis_response(raw_text_or_dict: Any, listing: RentalListing
     except (ValueError, TypeError):
         admin_fee = max(0.0, float(listing.effective_admin_fee))
 
+    is_buy = str(getattr(listing, "deal_type", "rent") or "rent").strip().lower() == "buy"
     try:
-        estimated_utilities = max(0.0, float(data.get("estimated_utilities", 0.0)))
+        estimated_utilities = 0.0 if is_buy else max(0.0, float(data.get("estimated_utilities", 0.0)))
     except (ValueError, TypeError):
         estimated_utilities = 0.0
 
@@ -254,7 +256,12 @@ def parse_gemini_analysis_response(raw_text_or_dict: Any, listing: RentalListing
         score_int = int(round(float(score_val)))
     except (ValueError, TypeError):
         score_int = 70
-    data["suitability_score"] = max(0, min(100, score_int))
+    score_int = max(0, min(100, score_int))
+    if is_buy and score_int == 0:
+        has_severe = any("nuda" in f.lower() or "locato" in f.lower() for f in data["red_flags"])
+        if not has_severe:
+            score_int = 60
+    data["suitability_score"] = score_int
 
     # 6. Fallback summary & lease terms
     if not str(data.get("summary", "")).strip():

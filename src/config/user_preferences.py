@@ -42,6 +42,9 @@ VENETO_CORRIDOR_TOKENS = (
     "quarto d'altino",
     "martellago",
     "marghera",
+    "zero branco",
+    "casale sul sile",
+    "silea",
 )
 
 HOUSE_SUBTYPE_PATTERNS: Dict[str, tuple[str, ...]] = {

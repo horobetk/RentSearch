@@ -496,8 +496,29 @@ def detect_scam_warnings(listing: Any) -> List[str]:
         elif deal_type == "buy":
             if not is_italy and sqm < 4500.0:
                 warnings.append(f"Аномально низкая цена продажи ({sqm:.0f} zł/m²) — проверьте юридический статус")
-            elif is_italy and sqm < 900.0:
-                warnings.append(f"Аномально низкая цена продажи ({sqm:.0f} EUR/m²) — проверьте юридический статус")
+            elif is_italy:
+                is_fixer_or_auction = any(
+                    k in combined_text
+                    for k in (
+                        "da ristrutturare",
+                        "da demolire",
+                        "rudere",
+                        "rustico",
+                        "casale",
+                        "da riattare",
+                        "grezzo",
+                        "asta",
+                        "tribunale",
+                        "lotto",
+                        "porzione",
+                        "casa indipendente",
+                        "villetta",
+                        "villa",
+                    )
+                )
+                min_buy_sqm = 80.0 if is_fixer_or_auction else 250.0
+                if sqm < min_buy_sqm:
+                    warnings.append(f"Аномально низкая цена продажи ({sqm:.0f} EUR/m²) — проверьте юридический статус")
 
     return warnings
 
