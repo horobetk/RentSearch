@@ -43,6 +43,7 @@ logger = logging.getLogger("rentsearch.geo_enricher")
 LANDMARK_WARSAW_PKIN = WARSAW_PKIN                    # Pałac Kultury i Nauki (52.2318, 21.0060)
 LANDMARK_MESTRE_FERRETTO = MESTRE_FERRETTO            # Piazza Ferretto / Mestre Center (45.4938, 12.2412)
 LANDMARK_VENICE_PIAZZALE_ROMA = VENICE_PIAZZALE_ROMA  # Piazzale Roma (Venice Island Terminal, 45.4380, 12.3189)
+LANDMARK_TREVISO_CENTER = (45.6669, 12.2430)          # Treviso Centro / Aeroporto TSF corridor
 
 # Standard Hazard Flag Identifiers
 FLAG_WASTEWATER = "Wastewater Plant (<1000m)"
@@ -230,16 +231,29 @@ class GeoEnricher:
         else:
             self.transit_router = TransitRouter(osrm_client=self.osrm_client)
 
-    def _resolve_landmarks(self, country: str, city: str) -> Tuple[Tuple[float, float], Optional[Tuple[float, float]]]:
+    def _resolve_landmarks(
+        self,
+        country: str,
+        city: str,
+        lat: Optional[float] = None,
+        lon: Optional[float] = None,
+    ) -> Tuple[Tuple[float, float], Optional[Tuple[float, float]]]:
         """
-        Resolve primary and secondary center landmark coordinates based on country and city.
+        Resolve primary and secondary center landmark coordinates based on country, city, and coordinates.
         """
         c_raw = (country or "").strip().lower()
         c_norm = COUNTRY_SYNONYMS.get(c_raw, c_raw)
         city_raw = (city or "").strip().lower()
         city_norm = CITY_SYNONYMS.get(city_raw, city_raw)
 
-        if c_norm == "italy" or city_norm in ("venezia", "mestre", "venice"):
+        if c_norm == "italy" or city_norm in ("venezia", "mestre", "venice", "treviso_mestre"):
+            is_north_corridor = (
+                city_norm == "treviso_mestre"
+                or any(k in city_raw for k in ("treviso", "quinto", "preganziol", "casier", "paese", "mogliano"))
+                or (lat is not None and float(lat) >= 45.58)
+            )
+            if is_north_corridor:
+                return LANDMARK_TREVISO_CENTER, LANDMARK_MESTRE_FERRETTO
             # Primary: Mestre Center; Secondary: Piazzale Roma (Venice entrance)
             return LANDMARK_MESTRE_FERRETTO, LANDMARK_VENICE_PIAZZALE_ROMA
         # Default: Warsaw Pałac Kultury i Nauki (PKiN)
@@ -394,10 +408,13 @@ class GeoEnricher:
         country = listing.country
         city = listing.city
 
+        primary_landmark, secondary_landmark = self._resolve_landmarks(country, city, lat=lat, lon=lon)
         cache_kwargs = {}
         if dest_lat is not None and dest_lon is not None:
             cache_kwargs["dest_lat"] = dest_lat
             cache_kwargs["dest_lon"] = dest_lon
+        elif primary_landmark == LANDMARK_TREVISO_CENTER:
+            cache_kwargs["landmark"] = "treviso"
         cache_key = build_cache_key("geo_enrichment", lat, lon, country=country, city=city, **cache_kwargs)
 
         # 1. Spatial Cache Lookup
@@ -406,7 +423,6 @@ class GeoEnricher:
             if cached_data:
                 try:
                     if cached_data.get("transit_duration_min") is None:
-                        primary_landmark, _ = self._resolve_landmarks(country, city)
                         target_lat = dest_lat if dest_lat is not None else primary_landmark[0]
                         target_lon = dest_lon if dest_lon is not None else primary_landmark[1]
                         transit_res = self.transit_router.calculate_commute(
@@ -429,7 +445,6 @@ class GeoEnricher:
                     logger.debug("Cached geo payload mismatch: %s. Re-enriching.", e)
 
         # 2. City Center (or custom destination) Commute Routing
-        primary_landmark, secondary_landmark = self._resolve_landmarks(country, city)
         drive_target_lat = dest_lat if dest_lat is not None else primary_landmark[0]
         drive_target_lon = dest_lon if dest_lon is not None else primary_landmark[1]
         p_dist_km, p_dur_min = self._compute_commute(lat, lon, drive_target_lat, drive_target_lon)

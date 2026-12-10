@@ -264,52 +264,53 @@ class BaseScraper(ABC):
         # If deal_type or property_type is "all", handle combinations if needed
         deal_types = ["rent", "buy"] if (deal_type and deal_type.lower() == "all") else [deal_type]
         property_types = ["apartment", "house"] if (property_type and property_type.lower() == "all") else [property_type]
+        combos = [(dt, pt) for dt in deal_types for pt in property_types]
+        per_combo_limit = max(3, limit // len(combos)) if len(combos) > 1 else limit
 
         all_collected: List[RentalListing] = []
-        for dt in deal_types:
-            for pt in property_types:
-                sub_limit = max(1, limit - len(all_collected))
-                try:
-                    sig = inspect.signature(self._scrape_live)
-                    params = sig.parameters
-                    has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
-                    call_kwargs: Dict[str, Any] = {"limit": sub_limit}
-                    if has_varkw or "deal_type" in params:
-                        call_kwargs["deal_type"] = dt
-                    if has_varkw or "property_type" in params:
-                        call_kwargs["property_type"] = pt
-                    if has_varkw or "city" in params:
-                        call_kwargs["city"] = target_city
-                    if (has_varkw or "max_price" in params) and max_price is not None:
-                        call_kwargs["max_price"] = max_price
-                    batch = self._scrape_live(**call_kwargs)
+        for dt, pt in combos:
+            sub_limit = min(per_combo_limit, max(1, limit - len(all_collected)))
+            try:
+                sig = inspect.signature(self._scrape_live)
+                params = sig.parameters
+                has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+                call_kwargs: Dict[str, Any] = {"limit": sub_limit}
+                if has_varkw or "deal_type" in params:
+                    call_kwargs["deal_type"] = dt
+                if has_varkw or "property_type" in params:
+                    call_kwargs["property_type"] = pt
+                if has_varkw or "city" in params:
+                    call_kwargs["city"] = target_city
+                if (has_varkw or "max_price" in params) and max_price is not None:
+                    call_kwargs["max_price"] = max_price
+                batch = self._scrape_live(**call_kwargs)
 
-                    if not batch:
-                        if self.fallback_enabled:
-                            logger.warning("[%s] Live scraping returned 0 listings for deal_type=%s, property_type=%s. Invoking fallback.", self.name, dt, pt)
-                            batch = self._fallback_to_sample(
-                                limit=sub_limit,
-                                reason="0 listings extracted",
-                                city=target_city,
-                                deal_type=dt,
-                                property_type=pt,
-                            )
-                    all_collected.extend(batch)
-                except (ScraperBlockedException, requests.RequestException, Exception) as exc:
+                if not batch:
                     if self.fallback_enabled:
+                        logger.warning("[%s] Live scraping returned 0 listings for deal_type=%s, property_type=%s. Invoking fallback.", self.name, dt, pt)
                         batch = self._fallback_to_sample(
                             limit=sub_limit,
-                            reason=str(exc),
+                            reason="0 listings extracted",
                             city=target_city,
                             deal_type=dt,
                             property_type=pt,
                         )
-                        all_collected.extend(batch)
-                    else:
-                        raise
+                all_collected.extend(batch)
+            except (ScraperBlockedException, requests.RequestException, Exception) as exc:
+                if self.fallback_enabled:
+                    batch = self._fallback_to_sample(
+                        limit=sub_limit,
+                        reason=str(exc),
+                        city=target_city,
+                        deal_type=dt,
+                        property_type=pt,
+                    )
+                    all_collected.extend(batch)
+                elif len(combos) > 1:
+                    logger.warning("[%s] Combo (%s, %s) failed: %s", self.name, dt, pt, exc)
+                else:
+                    raise
 
-                if len(all_collected) >= limit:
-                    break
             if len(all_collected) >= limit:
                 break
 

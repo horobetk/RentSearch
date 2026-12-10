@@ -828,11 +828,12 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                 subito = SubitoScraper(timeout=15, fallback_enabled=False)
                 immo = ImmobiliareScraper(timeout=15, fallback_enabled=False)
                 idea = IdealistaScraper(timeout=15, fallback_enabled=False)
+                italy_limit = max(limit or 10, 25) if j_city == "treviso_mestre" else (limit or 10)
                 for s_obj, s_label in ((subito, "Subito"), (immo, "Immobiliare"), (idea, "Idealista")):
                     try:
                         for item in s_obj.fetch_listings(
                             city=j_city,
-                            limit=limit or 10,
+                            limit=italy_limit,
                             deal_type=j_deal,
                             property_type=j_prop,
                             max_price=j_max_price,

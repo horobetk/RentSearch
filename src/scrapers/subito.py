@@ -44,13 +44,20 @@ class SubitoScraper(BaseScraper):
         property_type: str = "apartment",
         location_path: str = "venezia/venezia",
         max_price: Optional[float] = None,
+        category_override: Optional[str] = None,
     ) -> str:
         """
         Builds search URL for Subito.it parameterized by deal_type, property_type,
-        location_path ('venezia/venezia', 'venezia', 'treviso'), and optional max_price.
+        location_path ('venezia/venezia', 'treviso/quinto-di-treviso', etc.), and optional max_price.
+        Uses live Subito category slugs ('ville-singole-e-a-schiera' for houses, 'appartamenti' for flats).
         """
         deal_part = "vendita" if (deal_type or "").lower() == "buy" else "affitto"
-        prop_part = "case" if (property_type or "").lower() == "house" else "appartamenti"
+        if category_override:
+            prop_part = category_override
+        elif (property_type or "").lower() == "house":
+            prop_part = "ville-singole-e-a-schiera"
+        else:
+            prop_part = "appartamenti"
         price_q = f"?pe={int(max_price)}" if max_price and max_price > 0 else ""
         return f"https://www.subito.it/annunci-veneto/{deal_part}/{prop_part}/{location_path}/{price_q}"
 
@@ -62,16 +69,36 @@ class SubitoScraper(BaseScraper):
         city: Optional[str] = None,
         max_price: Optional[float] = None,
     ) -> List[RentalListing]:
-        """Scrape live listings from Subito.it (supports Treviso-Mestre airport corridor)."""
+        """Scrape live listings from Subito.it (supports Treviso-Mestre airport corridor & rural rustici)."""
         c_norm = (city or "").strip().lower()
-        if c_norm in ("treviso_mestre", "treviso"):
-            targets = [("venezia", "Venezia"), ("treviso", "Treviso")]
-        else:
-            targets = [("venezia/venezia", "Venezia")]
+        clean_deal = (deal_type or "rent").strip().lower()
+        clean_prop = (property_type or "apartment").strip().lower()
 
+        queries: List[tuple[str, str, Optional[str]]] = []
+        if c_norm in ("treviso_mestre", "treviso"):
+            corridor_towns = [
+                ("venezia/venezia", "Venezia"),
+                ("treviso/quinto-di-treviso", "Quinto di Treviso"),
+                ("treviso/mogliano-veneto", "Mogliano Veneto"),
+                ("treviso/treviso", "Treviso"),
+                ("treviso/preganziol", "Preganziol"),
+                ("venezia/marcon", "Marcon"),
+                ("venezia/spinea", "Spinea"),
+                ("venezia", "Venezia"),
+                ("treviso", "Treviso"),
+            ]
+            for loc_path, disp_city in corridor_towns:
+                queries.append((loc_path, disp_city, None))
+            if clean_prop == "house" and clean_deal == "buy":
+                for loc_path, disp_city in corridor_towns[:5]:
+                    queries.append((loc_path, disp_city, "terreni-e-rustici"))
+        else:
+            queries.append(("venezia/venezia", "Venezia", None))
+
+        seen_ids: set[str] = set()
         all_listings: List[RentalListing] = []
-        per_target = max(1, (limit + len(targets) - 1) // len(targets))
-        for loc_path, fallback_city in targets:
+        per_target = max(10, limit) if len(queries) > 1 else limit
+        for idx_q, (loc_path, fallback_city, cat_override) in enumerate(queries):
             if len(all_listings) >= limit:
                 break
             url = self.build_url(
@@ -79,8 +106,16 @@ class SubitoScraper(BaseScraper):
                 property_type=property_type,
                 location_path=loc_path,
                 max_price=max_price,
+                category_override=cat_override,
             )
-            response = self._request(url)
+            try:
+                response = self._request(url)
+            except Exception as exc:
+                if len(queries) == 1 and idx_q == 0:
+                    raise
+                logger.debug("[subito] Sub-query skipped (%s): %s", url, exc)
+                continue
+
             batch = self._parse_next_data(
                 response.text, per_target, deal_type=deal_type, property_type=property_type, default_city=fallback_city
             )
@@ -88,7 +123,12 @@ class SubitoScraper(BaseScraper):
                 batch = self._parse_html(
                     response.text, per_target, deal_type=deal_type, property_type=property_type, default_city=fallback_city
                 )
-            all_listings.extend(batch)
+            for item in batch:
+                if item.id not in seen_ids:
+                    seen_ids.add(item.id)
+                    all_listings.append(item)
+                    if len(all_listings) >= limit:
+                        break
         return all_listings[:limit]
 
     def _parse_next_data(
@@ -153,6 +193,19 @@ class SubitoScraper(BaseScraper):
 
                 if not price_val or price_val <= 0:
                     continue
+                if clean_deal == "buy" and price_val < 10000:
+                    continue
+
+                body_text = str(item.get("body") or "").strip()
+                txt_check = f"{title} {body_text}".lower()
+                if clean_prop == "house" and re.search(
+                    r"\b(?:terreno\s+(?:agricolo|edificabile|residenziale)|lotto\s+edificabile|area\s+edificabile|terra\s+agricola|ter\.\s*residenziale|diritti)\b",
+                    txt_check,
+                ) and not re.search(
+                    r"\b(?:rustico|casale|casa|porzione|villetta|villa|abitazione|immobile\s+in\s+asta|terratetto)\b",
+                    txt_check,
+                ):
+                    continue
 
                 size_feat = features.get("/size", {})
                 area_sqm = 50.0
@@ -197,7 +250,7 @@ class SubitoScraper(BaseScraper):
                             matched = True
                             break
                     if not matched:
-                        coords = VENEZIA_DEFAULT_CENTER
+                        coords = VENEZIA_MESTRE_COORDS.get(default_city.lower(), VENEZIA_DEFAULT_CENTER)
 
                 # Images
                 photos: List[str] = []
@@ -210,13 +263,15 @@ class SubitoScraper(BaseScraper):
                             photos.append(str(cdn))
 
                 town_display = geo.get("town", {}).get("value", default_city) or default_city
-                body_text = str(item.get("body") or "").strip()
+                resolved_city = default_city
+                if default_city == "Venezia" and town_val and "venezia" not in town_val:
+                    resolved_city = town_display.split("-")[0].strip().title() if "-" in town_display else town_display
                 desc_str = f"{title}. {town_display}" + (f". {body_text[:1400]}" if body_text else "")
                 listing = RentalListing(
                     id=f"subito_{ad_id}",
                     source="subito",
                     country="Italy",
-                    city=default_city,
+                    city=resolved_city,
                     title=title,
                     url=url,
                     price_pln=None,

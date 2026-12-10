@@ -1246,11 +1246,13 @@ function collectListingsFromSheets(params, includeArchived) {
   const propFilter = String(params.property_type || "all").toLowerCase();
   const maxPriceFilter = params.max_price ? Number(params.max_price) : null;
 
+  const perTab = [];
   tabNames.forEach(tabName => {
     if (cityFilter === "warsaw" && tabName.indexOf("Poland") === -1) return;
     if ((cityFilter === "venezia" || cityFilter === "treviso_mestre") && tabName.indexOf("Italy") === -1) return;
     const sheet = ss.getSheetByName(tabName);
     if (!sheet || sheet.getLastRow() <= 1) return;
+    const tabBucket = [];
     const numRows = sheet.getLastRow() - 1;
     const numCols = Math.min(sheet.getLastColumn(), 24);
     const range = sheet.getRange(2, 1, numRows, numCols);
@@ -1278,7 +1280,7 @@ function collectListingsFromSheets(params, includeArchived) {
       const cleanTitle = (rawTitle && !rawTitle.startsWith("#"))
         ? rawTitle
         : String(meta.title || formulaTitle || id);
-      listings.push({
+      tabBucket.push({
         id: id,
         composite_id: id,
         city: String(r[2] || (tabName.indexOf("Italy") >= 0 ? "Venezia" : "Warszawa")),
@@ -1317,13 +1319,20 @@ function collectListingsFromSheets(params, includeArchived) {
         state: st
       });
     }
+    if (tabBucket.length) perTab.push(tabBucket);
   });
+  const maxLen = perTab.reduce((acc, arr) => Math.max(acc, arr.length), 0);
+  for (let k = 0; k < maxLen; k++) {
+    for (let t = 0; t < perTab.length; t++) {
+      if (k < perTab[t].length) listings.push(perTab[t][k]);
+    }
+  }
   return listings;
 }
 
 function getListingsResponse(params) {
   const listings = collectListingsFromSheets(params || {}, false);
-  const limit = Math.max(1, Math.min(100, Number((params && params.limit) || 50)));
+  const limit = Math.max(1, Math.min(150, Number((params && params.limit) || 50)));
   const sliced = listings.slice(0, limit);
   return jsonResponse({ status: "ok", count: sliced.length, total_count: listings.length, listings: sliced });
 }
@@ -1465,12 +1474,30 @@ function handleAdminSetStatus(payload) {
 function handleTriggerScanAction(payload) {
   const cfg = getBotConfig();
   const caller = String((payload && (payload.admin_chat_id || payload.chat_id)) || "").trim();
-  if (caller !== cfg.adminId) {
-    return jsonResponse({ status: "error", error: "Forbidden: admin only" });
+  const isAdmin = caller && caller === cfg.adminId;
+  const userState = caller ? checkOrRegisterUserInSheet(caller, "", cfg) : { status: "pending" };
+  if (!isAdmin && userState.status !== "active") {
+    return jsonResponse({ status: "error", error: "Forbidden: active users only" });
   }
-  const scanCity = payload && payload.city ? payload.city : getSavedUserCity(caller);
-  const res = triggerGitHubWorkflow(scanCity || "all", cfg);
-  return jsonResponse({ status: res.ok ? "ok" : "error", message: res.ok ? "Скан запущен в GitHub Actions!" : res.reason });
+  return withScriptLock(function () {
+    const props = PropertiesService.getScriptProperties();
+    const lastTs = Number(props.getProperty("LAST_SCAN_TRIGGER_TS") || "0");
+    const nowTs = Date.now();
+    if (!isAdmin && lastTs > 0 && (nowTs - lastTs) < 180000) {
+      return jsonResponse({ status: "ok", message: "⏳ Скан уже запущен недавно — новые варианты появятся через 1–2 минуты." });
+    }
+    const scanCity = payload && payload.city ? payload.city : getSavedUserCity(caller);
+    const res = triggerGitHubWorkflow(scanCity || "all", cfg);
+    if (res.ok) {
+      props.setProperty("LAST_SCAN_TRIGGER_TS", String(nowTs));
+    }
+    return jsonResponse({ status: res.ok ? "ok" : "error", message: res.ok ? "Скан запущен в GitHub Actions!" : res.reason });
+  });
+}
+
+function scheduledCloudScan() {
+  const cfg = getBotConfig();
+  return triggerGitHubWorkflow("all", cfg);
 }
 
 function handleCleanupSampleRows(payload) {

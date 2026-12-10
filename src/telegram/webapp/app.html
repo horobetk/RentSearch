@@ -22,8 +22,8 @@
       --danger: #ef4444;
       --muted: #94a3b8;
       --border: #334155;
-      --safe-top: var(--tg-content-safe-area-inset-top, 0px);
-      --safe-bottom: var(--tg-content-safe-area-inset-bottom, 0px);
+      --safe-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+      --safe-bottom: calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px));
     }
 
     * {
@@ -986,9 +986,6 @@
     try {
       if (tg.ready) tg.ready();
       if (tg.expand) tg.expand();
-      if (tg.isVersionAtLeast && tg.isVersionAtLeast("8.0") && tg.requestFullscreen) {
-        tg.requestFullscreen();
-      }
       if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.2") && tg.enableClosingConfirmation) {
         tg.enableClosingConfirmation();
       }
@@ -2189,15 +2186,17 @@
     }
     try {
       const res = await API.triggerScan(city);
-      const msg = res.message || "🔍 Скан запущен!";
+      const msg = res.message || res.error || "Не удалось запустить скан";
       const ok = res.status === "ok" || res.status === "success";
-      showToast(ok ? "🔍 Скан запущен!" : "ℹ️ Проверьте статус");
+      showToast(ok ? "🔍 Скан запущен!" : "ℹ️ " + msg);
       if (banner) {
         banner.classList.add("show");
         if (ok) {
           banner.textContent = "✅ " + msg + " Новые варианты придут в бота через ~3–4 минуты.";
-        } else {
+        } else if (API.getTelegramUser().chat_id === "741845719") {
           banner.innerHTML = `ℹ️ ${API.escapeHtml(msg)}<br><a href="https://github.com/horobetk/RentSearch/actions/workflows/scheduled-scan.yml" target="_blank" rel="noopener noreferrer">Открыть GitHub Actions для запуска →</a>`;
+        } else {
+          banner.textContent = "ℹ️ " + msg;
         }
       }
     } catch (e) {
@@ -2248,11 +2247,27 @@
     } catch (_) {}
 
     try {
-      const listRes = await API.getListings({ limit: 50 });
+      const listRes = await API.getListings({ limit: 120 });
       if (Array.isArray(listRes.listings)) {
         allListings = listRes.listings;
       }
     } catch (_) {}
+
+    const propSelEl = document.getElementById("property-type-select");
+    if (propSelEl) {
+      propSelEl.addEventListener("change", () => {
+        if (propSelEl.value === "apartment") {
+          document.querySelectorAll('input[name="prop_subtype"]').forEach((cb) => { cb.checked = false; });
+        }
+      });
+    }
+    document.querySelectorAll('input[name="prop_subtype"]').forEach((cb) => {
+      cb.addEventListener("change", () => {
+        if (cb.checked && propSelEl && propSelEl.value === "apartment") {
+          propSelEl.value = "house";
+        }
+      });
+    });
 
     applyFeedFilter();
     loadWishlist();

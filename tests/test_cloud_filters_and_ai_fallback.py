@@ -294,6 +294,8 @@ class TestCloudFiltersAndAIFallback(unittest.TestCase):
         self.assertIn("21 парк рядом", bot.build_card_caption({"title": "A", "parks_count": 21}))
 
         self.assertIn("getAllPreferencesResponse", code_gs)
+        self.assertIn("LAST_SCAN_TRIGGER_TS", code_gs)
+        self.assertIn("perTab", code_gs)
         self.assertIn("applyItalyFixerPreset", app_html)
         self.assertIn("applyVenetoAirportZone", app_html)
 
@@ -388,9 +390,44 @@ class TestCloudFiltersAndAIFallback(unittest.TestCase):
         self.assertFalse(prefs.matches_post_ai_filter(ok_house, ai_lux))
 
         # 7. Italian scraper URL parameterization with Treviso/Veneto + max_price
+        subito_house_url = SubitoScraper().build_url("buy", "house", "treviso", 110000)
         self.assertIn("prezzoMassimo=110000", ImmobiliareScraper().build_url("buy", "house", "treviso-provincia", 110000))
         self.assertIn("con-prezzo_110000", IdealistaScraper().build_url("buy", "house", "treviso-provincia", 110000))
-        self.assertIn("pe=110000", SubitoScraper().build_url("buy", "house", "treviso", 110000))
+        self.assertIn("pe=110000", subito_house_url)
+        self.assertIn("ville-singole-e-a-schiera", subito_house_url)
+        self.assertNotIn("/case/", subito_house_url)
+
+        # 8. Bare land plots are rejected while rustico with house structure is accepted
+        bare_land = ok_house.model_copy(
+            update={
+                "title": "Terreno edificabile 600 mq a Treviso",
+                "description": "Lotto edificabile zona residenziale vicino aeroporto.",
+            }
+        )
+        hist_rustico = ok_house.model_copy(
+            update={
+                "title": "Porzione di rustico storico da ristrutturare",
+                "description": "Porzione di rustico con scoperto privato, libero al rogito.",
+            }
+        )
+        self.assertFalse(prefs.matches_pre_filter(bare_land, strict=True))
+        self.assertTrue(prefs.matches_pre_filter(hist_rustico, strict=True))
+
+        # 9. Auto-promote apartment -> house when house subtypes are selected
+        mismatched = UserPreferences(
+            chat_id="888000112",
+            city="treviso_mestre",
+            deal_type="buy",
+            property_type="apartment",
+            property_subtypes=["casa_indipendente"],
+        )
+        self.assertEqual(mismatched.property_type, "house")
+
+        # 10. GeoEnricher routes Quinto di Treviso to Treviso Center (< 15 min commute)
+        from src.enrichment.geo_enricher import GeoEnricher
+        ge = GeoEnricher(offline_mode=True)
+        geo_quinto = ge.enrich_listing(ok_house)
+        self.assertLess(geo_quinto.city_center_duration_min, 15.0)
 
     def test_sheets_client_pull_all_preferences_and_payload_fields(self) -> None:
         client = SheetsClient(webhook_url="https://script.google.com/macros/s/AKfycbTest123456/exec")

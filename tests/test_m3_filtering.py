@@ -110,12 +110,12 @@ class TestScraperURLParameterization(unittest.TestCase):
         # Rent / House
         url_rent_house = scraper.build_url(deal_type="rent", property_type="house")
         self.assertIn("/affitto/", url_rent_house)
-        self.assertIn("/case/", url_rent_house)
+        self.assertIn("/ville-singole-e-a-schiera/", url_rent_house)
 
         # Buy / House
         url_buy_house = scraper.build_url(deal_type="buy", property_type="house")
         self.assertIn("/vendita/", url_buy_house)
-        self.assertIn("/case/", url_buy_house)
+        self.assertIn("/ville-singole-e-a-schiera/", url_buy_house)
 
     def test_idealista_url_builder(self) -> None:
         scraper = IdealistaScraper(fallback_enabled=False)

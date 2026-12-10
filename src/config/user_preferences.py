@@ -125,6 +125,18 @@ def classify_listing_flags(title: str = "", description: str = "") -> Dict[str, 
     has_general_house_kw = bool(matched_subtypes) or bool(
         re.search(r"\b(?:villa|villetta|casa\s+singola|dom|segment|bliźniak)\b", text)
     )
+    is_bare_land = (
+        bool(
+            re.search(
+                r"\b(?:terreno\s+(?:agricolo|edificabile|residenziale)|lotto\s+edificabile|area\s+edificabile|terra\s+agricola|ter\.\s*residenziale)\b",
+                text,
+            )
+        )
+        and not re.search(
+            r"\b(?:rustico|casale|casa|porzione|villetta|villa|abitazione|immobile\s+in\s+asta|terratetto)\b",
+            text,
+        )
+    )
     is_apartment_only = (not has_general_house_kw) and bool(
         re.search(
             r"\b(?:appartamento|bilocale|trilocale|quadrilocale|monolocale|attico|mansarda|loft|mieszkanie|kawalerka)\b",
@@ -140,6 +152,7 @@ def classify_listing_flags(title: str = "", description: str = "") -> Dict[str, 
         "is_turnkey_new": is_turnkey_new,
         "is_explicitly_free": is_explicitly_free,
         "house_subtypes": matched_subtypes,
+        "is_bare_land": is_bare_land,
         "is_apartment_only": is_apartment_only,
     }
 
@@ -221,6 +234,10 @@ class UserPreferences(BaseModel):
         elif self.custom_dest_lon is not None and self.commute_target_lon is None:
             self.commute_target_lon = self.custom_dest_lon
 
+        # Auto-harmonize: selecting house subtypes means the user wants houses, not apartments-only
+        if self.property_subtypes and (self.property_type or "").lower() == "apartment":
+            self.property_type = "house"
+
         return self
 
     def get_schedule_desc(self) -> str:
@@ -295,6 +312,10 @@ class UserPreferences(BaseModel):
         flags = classify_listing_flags(str(title_val), str(desc_val))
         if self.property_type and self.property_type.lower() != "all":
             if not prop_val or str(prop_val).lower() != self.property_type.lower():
+                return False
+
+        if (self.property_type or "").lower() in ("house", "apartment") or self.property_subtypes:
+            if flags["is_bare_land"]:
                 return False
 
         if self.property_type == "house" or self.property_subtypes:
@@ -592,6 +613,9 @@ class PreferencesManager:
                     ]
                 else:
                     prefs.boundary_polygon = None
+
+            if prefs.property_subtypes and (prefs.property_type or "").lower() == "apartment":
+                prefs.property_type = "house"
 
             prefs.is_onboarded = True
             self.save_user_preferences(prefs)
