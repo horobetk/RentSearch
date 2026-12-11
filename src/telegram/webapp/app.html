@@ -453,7 +453,7 @@
       margin-bottom: 5px;
       text-transform: uppercase;
     }
-    input, select {
+    input:not([type="checkbox"]):not([type="radio"]), select {
       width: 100%;
       background: rgba(0, 0, 0, 0.25);
       border: 1px solid var(--border);
@@ -461,6 +461,14 @@
       border-radius: 10px;
       padding: 10px 12px;
       font-size: 14px;
+    }
+    input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      accent-color: var(--primary);
+      margin: 0;
+      cursor: pointer;
     }
     .pills-group { display: flex; flex-wrap: wrap; gap: 6px; }
     .pill-radio { display: none; }
@@ -484,8 +492,9 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
     }
-    .switch { position: relative; display: inline-block; width: 46px; height: 24px; }
+    .switch { position: relative; display: inline-block; width: 46px; height: 24px; flex-shrink: 0; }
     .switch input { display: none; }
     .slider {
       position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
@@ -894,8 +903,8 @@
         </div>
         <div>
           <label class="field-lbl" for="people-count">Жильцов (для письма)</label>
-          <input type="number" id="people-count" value="1" min="1" max="10" title="Сколько человек будет проживать — подставляется в текст отклика арендодателю">
-          <div style="font-size:10px;color:var(--muted);margin-top:3px;">Подставляется в письмо арендодателю</div>
+          <input type="number" id="people-count" value="1" min="1" max="10" title="Сколько человек будет проживать — подставляется в отклик на аренду">
+          <div style="font-size:10px;color:var(--muted);margin-top:3px;">Для аренды (необязательно при покупке)</div>
         </div>
       </div>
       <div class="field-group">
@@ -1447,7 +1456,9 @@
     const carM = item.center_duration_min != null ? Math.round(item.center_duration_min) : 0;
     const transM = item.transit_duration_min != null ? Math.round(item.transit_duration_min) : (carM > 0 ? Math.round(carM * 1.35 + 3) : 0);
     document.getElementById("tag-commute").textContent = carM > 0 ? `🚗 ${carM} мин | 🚌 ${transM} мин` : "🚗 — | 🚌 —";
-    document.getElementById("tag-pets").textContent = `🐾 ${item.pet_policy || "Unknown"}`;
+    const petVal = String(item.pet_policy || "").trim();
+    const hasKnownPets = petVal && petVal.toLowerCase() !== "unknown";
+    document.getElementById("tag-pets").textContent = hasKnownPets ? `🐾 ${petVal}` : (isBuy ? "🏡 Своё жильё" : "🐾 Не указано");
     const hazards = item.hazard_flags && item.hazard_flags !== "None" && item.hazard_flags !== "Not Evaluated" ? `⚠️ ${item.hazard_flags}` : `🌿 Парков: ${item.parks_count || 0}`;
     document.getElementById("tag-hazards").textContent = hazards;
     const itemFlags = classifyTextFlags(item);
@@ -1714,7 +1725,9 @@
     const carM = item.center_duration_min != null ? Math.round(item.center_duration_min) : 0;
     const transM = item.transit_duration_min != null ? Math.round(item.transit_duration_min) : (carM > 0 ? Math.round(carM * 1.35 + 3) : 0);
     document.getElementById("wish-tag-commute").textContent = carM > 0 ? `🚗 ${carM} мин | 🚌 ${transM} мин` : "🚗 — | 🚌 —";
-    document.getElementById("wish-tag-pets").textContent = `🐾 ${item.pet_policy || "Unknown"}`;
+    const wishPetVal = String(item.pet_policy || "").trim();
+    const hasWishPets = wishPetVal && wishPetVal.toLowerCase() !== "unknown";
+    document.getElementById("wish-tag-pets").textContent = hasWishPets ? `🐾 ${wishPetVal}` : (isWishBuy ? "🏡 Своё жильё" : "🐾 Не указано");
     const hazards = item.hazard_flags && item.hazard_flags !== "None" && item.hazard_flags !== "Not Evaluated" ? `⚠️ ${item.hazard_flags}` : `🌿 Парков: ${item.parks_count || 0}`;
     document.getElementById("wish-tag-hazards").textContent = hazards;
     document.getElementById("wish-tag-flags").textContent = `${(item.deal_type || "rent").toUpperCase()} / ${item.property_type || "apartment"}`;
